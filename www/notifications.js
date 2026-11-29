@@ -15,6 +15,8 @@ const AVNOTIF = (() => {
     SLOT: 9003,
     REMINDER_MIN: 9100,
     REMINDER_MAX: 9199,
+    ANNOUNCEMENT_MIN: 9200,
+    ANNOUNCEMENT_MAX: 9299,
   };
 
   const SLOT_CHANNEL_ID = "aviadox_slot_v2";
@@ -53,6 +55,14 @@ const AVNOTIF = (() => {
       importance: 4,
       visibility: 1,
       sound: SLOT_SOUND,
+      vibration: true,
+    },
+    {
+      id: "aviadox_announcements",
+      name: "AviaDoX Duyuru ve Güncellemeler",
+      description: "Platform ve şirket yöneticilerinin anlık duyuru ve güncelleme bildirimleri",
+      importance: 5, // MAX: kilit ekranında ve üst bildirim bandında anlık görünsün
+      visibility: 1,
       vibration: true,
     },
   ];
@@ -146,7 +156,9 @@ const AVNOTIF = (() => {
   }
 
   function routeTap(extra) {
-    const targetTab = (extra && extra.tab) || (extra && extra.type === "slot" ? "sm" : null);
+    const targetTab = (extra && extra.tab)
+      || (extra && extra.type === "announcement" ? "dash" : null)
+      || (extra && extra.type === "slot" ? "sm" : null);
     if (state.tapHandler && targetTab) {
       try {
         state.tapHandler(targetTab, extra || {});
@@ -431,6 +443,68 @@ const AVNOTIF = (() => {
     return false;
   }
 
+  /* ---------- 2c. Anlık Duyuru ve Güncelleme Bildirimi (ID: 9200–9299, Android/iOS/Web) ---------- */
+  let annSeq = 0;
+  async function showAnnouncementAlert(opts) {
+    const o = opts || {};
+    const ok = await ensureLocalPermission(!!o.askPerm);
+    if (!ok) return false;
+    const ttl = String(o.title || "📢 AviaDoX Duyuru").slice(0, 140);
+    const msg = String(o.body || "Panelde yeni bir duyuru yayınlandı.").slice(0, 260);
+    const annId = String(o.id || "");
+    const notifId = IDS.ANNOUNCEMENT_MIN + ((annSeq++) % (IDS.ANNOUNCEMENT_MAX - IDS.ANNOUNCEMENT_MIN + 1));
+
+    const ln = LN();
+    if (ln) {
+      try {
+        await ln.schedule({
+          notifications: [
+            {
+              id: notifId,
+              title: ttl,
+              body: msg,
+              channelId: "aviadox_announcements",
+              threadIdentifier: "aviadox-announcements",
+              autoCancel: true,
+              extra: { tab: "dash", type: "announcement", id: annId },
+            },
+          ],
+        });
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+      try {
+        const tag = annId ? ("aviadox-ann-" + annId) : ("aviadox-ann-" + notifId);
+        if ("serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (reg && typeof reg.showNotification === "function") {
+            await reg.showNotification(ttl, {
+              body: msg,
+              tag,
+              renotify: true,
+              icon: "icons/icon-192.png",
+              data: { tab: "dash", type: "announcement", id: annId },
+            });
+            return true;
+          }
+        }
+        const n = new Notification(ttl, { body: msg, tag });
+        n.onclick = () => {
+          try { window.focus(); } catch (_) {}
+          routeTap({ tab: "dash", type: "announcement", id: annId });
+        };
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   /* ---------- 3. Evrak & Bakım Hatırlatmaları (ID: 9100–9199, diğer bildirimlerden izole) ---------- */
   async function syncExpiryReminders(S) {
     const ln = LN();
@@ -534,6 +608,7 @@ const AVNOTIF = (() => {
     clearGpxStatus,
     showNotamAlert,
     showSlotAlert,
+    showAnnouncementAlert,
     syncExpiryReminders,
     clearReminders,
     getPushToken: () => state.pushToken,

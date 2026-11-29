@@ -1,0 +1,77 @@
+/* AviaDoX Türkçe Dil Dosyası — ŞİRKET EVRAKLARI, PERSONEL VE CAMO
+ * Sağ taraftaki metni değiştirerek kelime, harf veya noktalama düzenlemesi yapabilirsiniz. */
+AVIADOX_LANG.add("tr", {
+  /* Şirket Evrak Kategorileri */
+  "İşletme El Kitabı": "İşletme El Kitabı",
+  "İşletme Şartları": "İşletme Şartları",
+  "Balon Sigorta Evrakları": "Balon Sigorta Evrakları",
+  "CAO Anlaşmaları": "CAO Anlaşmaları",
+  "Balon Telsiz Ruhsatları": "Balon Telsiz Ruhsatları",
+  "Balon Tescil": "Balon Tescil",
+  "Balon Uçuşa Elverişlilik Evrakları": "Balon Uçuşa Elverişlilik Evrakları",
+
+  /* Personel Evrak Kategorileri */
+  "Dil Yeterlilik Belgesi": "Dil Yeterlilik Belgesi",
+  "Pilot Lisansı": "Pilot Lisansı",
+  "Sağlık Sertifikası": "Sağlık Sertifikası",
+  "Mezuniyet Diploması": "Mezuniyet Diploması",
+  "İlk Yardım Belgesi": "İlk Yardım Belgesi",
+  "KDM Belgeleri": "KDM Belgeleri",
+
+  /* Evrak İşlemleri */
+  "Bu kategoride evrak yok.": "Bu kategoride evrak yok.",
+  "Henüz evrak yok.": "Henüz evrak yok.",
+  "Henüz evrak yüklenmemiş.": "Henüz evrak yüklenmemiş.",
+  "Bitiş tarihi yok": "Bitiş tarihi yok",
+  "Bitiş:": "Bitiş:",
+  "Bitiş tarihi (isteğe bağlı)": "Bitiş tarihi (isteğe bağlı)",
+  "🗑 Evrakı sil": "🗑 Evrakı sil",
+  "Evrak yükle": "Evrak yükle",
+  "➕ Bu kategoriye evrak yükle": "➕ Bu kategoriye evrak yükle",
+  "evrak durumu": "evrak durumu",
+  "evrak": "evrak",
+  "Evrak silindi": "Evrak silindi",
+  "Evrak yüklendi": "Evrak yüklendi",
+  "Bu evrak silinsin mi? Geri alınamaz.": "Bu evrak silinsin mi? Geri alınamaz.",
+  "Dosya en fazla 45 MB olabilir.": "Dosya en fazla 45 MB olabilir.",
+  "Lütfen bir dosya seçin.": "Lütfen bir dosya seçin.",
+  "Lütfen dosya seçin.": "Lütfen dosya seçin.",
+  "Dosya kaydedilemedi:": "Dosya kaydedilemedi:",
+
+  /* Personel ve Giriş Hesabı Bağlama */
+  "➕ Pilot / personel ekle": "➕ Pilot / personel ekle",
+  "Henüz personel yok.": "Henüz personel yok.",
+  "🗑 Bu personeli çıkar": "🗑 Bu personeli çıkar",
+  "‹ Personel listesi": "‹ Personel listesi",
+  "Personel listeden çıkarıldı": "Personel listeden çıkarıldı",
+  "Önce personel ekleyin.": "Önce personel ekleyin.",
+  "Önce pilot ekleyin.": "Önce pilot ekleyin.",
+  "Hesabınız henüz bir personel kaydına bağlanmamış. Lütfen yöneticinize başvurun.": "Hesabınız henüz bir personel kaydına bağlanmamış. Lütfen yöneticinize başvurun.",
+  "🔗 Giriş hesabı": "🔗 Giriş hesabı",
+  "Bağlı değil": "Bağlı değil",
+  "· bağlı değil": "· bağlı değil",
+  "giriş hesabı bağlı değil": "giriş hesabı bağlı değil",
+  "Bu kişinin giriş hesabını seç. Bağlanan kullanıcı sadece bu kişinin evraklarını görür ve yükleyebilir.": "Bu kişinin giriş hesabını seç. Bağlanan kullanıcı sadece bu kişinin evraklarını görür ve yükleyebilir.",
+  "Hesap bağlandı": "Hesap bağlandı",
+  "Bağlantı kaldırıldı": "Bağlantı kaldırıldı",
+  "Bu hesap başka bir personele bağlı.": "Bu hesap başka bir personele bağlı.",
+  "hesap:": "hesap:",
+  "🔁 Unvan değiştir (Pilot / Co-Pilot)": "🔁 Unvan değiştir (Pilot / Co-Pilot)",
+  "Unvan güncellendi": "Unvan güncellendi",
+
+  /* Katılım İstekleri & CAMO */
+  "📨 Katılım istekleri": "📨 Katılım istekleri",
+  "Onayla": "Onayla",
+  "Reddet": "Reddet",
+  "Kullanıcı onaylandı": "Kullanıcı onaylandı",
+  "Başvuru reddedildi": "Başvuru reddedildi",
+  "Bu başvuru reddedilsin mi?": "Bu başvuru reddedilsin mi?",
+  "Personel kaydı oluşturma": "Personel kaydı oluşturma",
+  "Bekleyen istek yok.": "Bekleyen istek yok.",
+  "🤝 Anlaşmalı CAMO": "🤝 Anlaşmalı CAMO",
+  "Anlaşmalı CAMO": "Anlaşmalı CAMO",
+  "Balon – CAMO ataması": "Balon – CAMO ataması",
+  "Atanmış balon yok.": "Atanmış balon yok.",
+  "Atanmadı": "Atanmadı",
+  "CAMO ataması kaydedildi": "CAMO ataması kaydedildi"
+});

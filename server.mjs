@@ -1,12 +1,21 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WWW_DIR = path.join(__dirname, 'www');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
+const SUPER_ADMIN_EMAILS = ['pckobat@gmail.com', 'yandi.eray@gmail.com'];
+
+let fbAppletCfg = null;
+try {
+  fbAppletCfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8'));
+} catch {
+  fbAppletCfg = null;
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -257,6 +266,274 @@ async function fetchOfficialSlotSnapshot(forceFresh) {
   return await slotInFlight;
 }
 
+/* ---------- Kapalı Uygulama (Android APK / iOS IPA) FCM HTTP v1 Duyuru Push Köprüsü ---------- */
+let fcmTokenCache = { accessToken: '', expiresAt: 0 };
+
+function base64url(input) {
+  return Buffer.from(input)
+    .toString('base64')
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+function readJsonBody(req, maxBytes = 65536) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > maxBytes) {
+        reject(new Error('Payload too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      try {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error('Invalid JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+async function verifyFirebaseIdToken(idToken) {
+  if (!idToken || typeof idToken !== 'string' || idToken.length < 40) return null;
+  const apiKey = fbAppletCfg && fbAppletCfg.apiKey;
+  if (!apiKey) return null;
+  const res = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idToken }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const user = data && Array.isArray(data.users) ? data.users[0] : null;
+  if (!user || !user.localId) return null;
+  return {
+    uid: String(user.localId),
+    email: String(user.email || '').toLowerCase(),
+    emailVerified: !!user.emailVerified,
+  };
+}
+
+async function getGoogleAccessToken(sa) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (fcmTokenCache.accessToken && fcmTokenCache.expiresAt > nowSec + 60) {
+    return fcmTokenCache.accessToken;
+  }
+  const header = base64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = base64url(JSON.stringify({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
+    aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+    iat: nowSec,
+    exp: nowSec + 3600,
+  }));
+  const unsigned = `${header}.${claim}`;
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(unsigned), sa.private_key);
+  const assertion = `${unsigned}.${base64url(sig)}`;
+  const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`OAuth token HTTP ${res.status}`);
+  const tok = await res.json();
+  if (!tok.access_token) throw new Error('Missing OAuth access_token');
+  fcmTokenCache = {
+    accessToken: tok.access_token,
+    expiresAt: nowSec + (Number(tok.expires_in) || 3500),
+  };
+  return tok.access_token;
+}
+
+function fsVal(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  return null;
+}
+
+function tokenMatchesAnnouncement(tokDoc, payload, senderUid) {
+  if (!tokDoc || !tokDoc.token) return false;
+  if (tokDoc.platform !== 'android' && tokDoc.platform !== 'ios') return false;
+  if (tokDoc.user_id === senderUid) return false;
+  if (tokDoc.announcements_enabled === false) return false;
+
+  if (payload.scope === 'platform') {
+    const mgrRoles = ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin'];
+    if (!mgrRoles.includes(tokDoc.role)) return false;
+    if (payload.targetAllCompanies) return true;
+    return Array.isArray(payload.targetCompanyIds) && payload.targetCompanyIds.includes(tokDoc.company_id);
+  }
+
+  if (tokDoc.company_id !== payload.companyId) return false;
+  const g = payload.targetGroup || 'all';
+  if (g === 'all') return true;
+  if (tokDoc.role === 'admin') return true;
+  const sg = String(tokDoc.staff_group || '');
+  if (g === 'pilot_group') return sg === 'Pilot' || sg === 'Gözlemci Pilot' || tokDoc.role === 'flight_mgr';
+  if (g === 'pilot') return sg === 'Pilot' || tokDoc.role === 'flight_mgr';
+  if (g === 'copilot') return sg === 'Gözlemci Pilot' || tokDoc.role === 'flight_mgr';
+  if (g === 'ground') return sg === 'Yer Ekibi' || tokDoc.role === 'ground_mgr';
+  return false;
+}
+
+async function handleAnnouncementPush(req, res) {
+  if (req.method !== 'POST') {
+    res.writeHead(405, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Method Not Allowed' }));
+    return;
+  }
+  const authHeader = String(req.headers.authorization || '');
+  const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const verified = await verifyFirebaseIdToken(idToken).catch(() => null);
+  if (!verified) {
+    res.writeHead(401, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Unauthorized' }));
+    return;
+  }
+
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: e.message || 'Bad Request' }));
+    return;
+  }
+
+  const scope = body.scope === 'platform' ? 'platform' : 'company';
+  const isSuper = verified.emailVerified && SUPER_ADMIN_EMAILS.includes(verified.email);
+  if (scope === 'platform' && !isSuper) {
+    res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+    return;
+  }
+
+  const rawSa = String(process.env.FCM_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!rawSa) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, mode: 'local_realtime_only', fcmConfigured: false, sent: 0 }));
+    return;
+  }
+
+  try {
+    const sa = JSON.parse(rawSa);
+    const projectId = sa.project_id || (fbAppletCfg && fbAppletCfg.projectId);
+    const dbId = (fbAppletCfg && fbAppletCfg.firestoreDatabaseId) || '(default)';
+    const accessToken = await getGoogleAccessToken(sa);
+
+    // Company scope: verify caller's Firestore profile role is admin, flight_mgr, or ground_mgr in same company
+    if (scope === 'company') {
+      const profRes = await fetch(
+        `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/profiles/${encodeURIComponent(verified.uid)}`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) }
+      );
+      if (!profRes.ok) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+        return;
+      }
+      const profDoc = await profRes.json();
+      const pf = profDoc && profDoc.fields ? profDoc.fields : {};
+      const role = fsVal(pf.role);
+      const coId = fsVal(pf.company_id);
+      if (!['admin', 'flight_mgr', 'ground_mgr'].includes(role) || coId !== String(body.companyId || '')) {
+        res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
+        return;
+      }
+    }
+
+    const tokListRes = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/push_tokens?pageSize=500`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10000) }
+    );
+    if (!tokListRes.ok) throw new Error(`Firestore token lookup HTTP ${tokListRes.status}`);
+    const tokJson = await tokListRes.json();
+    const docs = Array.isArray(tokJson.documents) ? tokJson.documents : [];
+    const tokens = docs
+      .map((d) => {
+        const f = d.fields || {};
+        return {
+          user_id: fsVal(f.user_id) || '',
+          company_id: fsVal(f.company_id) || '',
+          role: fsVal(f.role) || '',
+          staff_group: fsVal(f.staff_group) || '',
+          platform: fsVal(f.platform) || '',
+          token: fsVal(f.token) || '',
+          announcements_enabled: fsVal(f.announcements_enabled) !== false,
+        };
+      })
+      .filter((t) => tokenMatchesAnnouncement(t, body, verified.uid));
+
+    const notifTitle = String(body.title || 'AviaDoX Duyuru').slice(0, 140);
+    const notifBody = String(body.body || '').slice(0, 240);
+    let sent = 0;
+    let failed = 0;
+
+    for (const t of tokens) {
+      const fcmRes = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: {
+            token: t.token,
+            notification: { title: notifTitle, body: notifBody },
+            data: {
+              tab: 'dash',
+              type: 'announcement',
+              announcementId: String(body.announcementId || ''),
+              scope,
+            },
+            android: {
+              priority: 'HIGH',
+              notification: {
+                channel_id: 'aviadox_announcements',
+                sound: 'default',
+              },
+            },
+            apns: {
+              payload: {
+                aps: {
+                  sound: 'default',
+                  'thread-id': 'aviadox-announcements',
+                },
+              },
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(8000),
+      }).catch(() => null);
+      if (fcmRes && fcmRes.ok) sent++;
+      else failed++;
+    }
+
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, mode: 'fcm_v1', fcmConfigured: true, matched: tokens.length, sent, failed }));
+  } catch (e) {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: false, mode: 'fcm_error', fcmConfigured: true, error: e && e.message ? e.message : 'FCM dispatch failed' }));
+  }
+}
+
 const server = http.createServer(async (req, res) => {
   if (!req.url) {
     res.writeHead(400);
@@ -293,6 +570,11 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     res.end(JSON.stringify(result));
+    return;
+  }
+
+  if (pathname === '/api/push/announcement') {
+    await handleAnnouncementPush(req, res);
     return;
   }
 

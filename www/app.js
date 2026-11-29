@@ -35,8 +35,9 @@ const S = {
   demo: false, demoFlights: [], demoExams: [], demoExamAttempts: [],
   isSuperAdmin: false, saTab: "companies", saCompanies: [], saSearch: "", saFilter: "all", saEditing: null, saCredEdit: null, saCreated: null, saErr: "", saLoading: false,
   saErrLogs: [], saErrLoaded: false, saErrLoading: false, saErrSearch: "", saErrStatus: "all", saErrSource: "all", saErrSeverity: "all", saErrInspect: null, saLiveAlert: null,
+  saAnnouncements: [], announcements: [],
   people: [], allStaff: [], docs: [], balloons: [], logs: [], bdocs: [], mlogs: [], profiles: [], joins: [], camoCos: [],
-  trs: [], trf: [], trLoaded: false, trLoading: false, trErr: "", trm: null, trc: null, trd: null, tre: null, trv: "cal", trOpen: 0, trMenuOpen: null,
+  trs: [], trf: [], trLoaded: false, trLoading: false, trErr: "", trm: null, trc: null, trd: null, tre: null, trv: "cal", trOpen: 0, trMenuOpen: null, plMenuOpen: null, akMenuOpen: null,
 };
 
 const CT = ["İşletme El Kitabı", "İşletme Şartları", "Balon Sigorta Evrakları", "CAO Anlaşmaları", "Balon Telsiz Ruhsatları", "Balon Tescil", "Balon Uçuşa Elverişlilik Evrakları"];
@@ -47,7 +48,7 @@ const ROLE_FROM_DB = { pilot: "Pilot", copilot: "Gözlemci Pilot", ground: "Yer 
 const STATUS_TO_DB = { u: "flew", i: "leave", c: "field_cancel", n: "pre_cancel" };
 const STATUS_FROM_DB = { flew: "u", leave: "i", field_cancel: "c", pre_cancel: "n" };
 const ST = { u: ["✈️", "Uçtu"], i: ["🏖️", "İzinli"], c: ["🚫", "Alana gidildi, iptal"], n: ["❌", "Önceden iptal, alana gidilmedi"] };
-const TITLES = { dash: "Panel", co: "Şirket Evrakları", pe: "Personel Evrakları", bk: "Balon Bakımı", pl: "Pilot Çizelgesi", fl: "Flight Log", wx: "Hava Durumu", sm: "Slot Merkezi", tr: "Eğitimler", ex: "Online Sınav", cm: "Şirketler", ak: "Ayarlar" };
+const TITLES = { dash: "Panel", co: "Şirket Evrakları", pe: "Personel Evrakları", bk: "Balon Bakımı", pl: "Çizelge", pl_f: "Uçuş Çizelgesi", pl_w: "Çalışma Saati", an: "Duyurular", fl: "Flight Log", wx: "Hava Durumu", sm: "Slot Merkezi", tr: "Eğitimler", ex: "Online Sınav", cm: "Şirketler", ak: "Ayarlar", ak_u: "Kullanıcı Ayarı", ak_p: "Profil Ayarları", ak_s: "Slot Ayarı", ak_f: "Flight Log Ayarı", ak_i: "Sorun Bildir" };
 
 /* ---------- yardımcılar ---------- */
 const isAdmin = () => !!(S.profile && S.profile.role === "admin");
@@ -61,7 +62,9 @@ const canViewAllFlights = () => isAdmin() || !!(S.profile && S.profile.canViewAl
 const canTraining = () => ["admin", "quality_mgr"].includes(myRole());
 const canManageUsers = () => ["admin", "quality_mgr"].includes(myRole());
 const canEditMaint = () => ["admin", "ground_mgr"].includes(myRole());
-const canEditSched = () => ["admin", "flight_mgr", "quality_mgr"].includes(myRole());
+const canEditSched = () => isAdmin() || !!(S.profile && S.profile.canEditSchedule);
+const canViewSched = () => canEditSched() || ["flight_mgr", "quality_mgr"].includes(myRole());
+const canManageAnnouncements = () => ["admin", "flight_mgr", "ground_mgr"].includes(myRole());
 const canEditCo = () => ["admin", "quality_mgr"].includes(myRole());
 const canEditStaffRec = person => { const r = myRole(); return r === "admin" || r === "quality_mgr" || (r === "ground_mgr" && (!person || person.r === "Yer Ekibi")); };
 const canEditPDoc = person => !!person && canEditStaffRec(person);
@@ -535,16 +538,18 @@ async function loadLogo() {
 function resetSessionState() {
   if (typeof SLOT !== "undefined" && typeof SLOT.stop === "function") SLOT.stop();
   if (typeof AVERR !== "undefined" && typeof AVERR.stopAdminWatch === "function") AVERR.stopAdminWatch();
+  if (typeof AVANN !== "undefined" && typeof AVANN.stopWatch === "function") AVANN.stopWatch();
   S.user = S.profile = S.company = null;
   S.co = null; S.logoUrl = ""; S.avatarUrl = ""; S.avatarMap = {};
   S.offline = false; S.offlineGuest = false; S.cachedAt = 0;
   S.demo = false; S.demoFlights = []; S.demoExams = []; S.demoExamAttempts = [];
   S.isSuperAdmin = false; S.saTab = "companies"; S.saCompanies = []; S.saSearch = ""; S.saFilter = "all"; S.saEditing = null; S.saCredEdit = null; S.saCreated = null; S.saErr = ""; S.saLoading = false;
   S.saErrLogs = []; S.saErrLoaded = false; S.saErrLoading = false; S.saErrSearch = ""; S.saErrStatus = "all"; S.saErrSource = "all"; S.saErrSeverity = "all"; S.saErrInspect = null; S.saLiveAlert = null;
+  S.saAnnouncements = []; S.announcements = [];
   S.people = []; S.allStaff = []; S.docs = []; S.balloons = []; S.logs = [];
   S.bdocs = []; S.mlogs = []; S.profiles = []; S.joins = []; S.camoCos = [];
   S.trs = []; S.trf = []; S.trLoaded = false; S.trLoading = false; S.trErr = "";
-  S.bal = null; S.person = 0; S.pv = 0; S.menu = 0; S.cmCo = null; S.cmBal = null;
+  S.bal = null; S.person = 0; S.pv = 0; S.menu = 0; S.cmCo = null; S.cmBal = null; S.plMenuOpen = null; S.akMenuOpen = null;
 }
 
 function fmtMoney(amount, currency) {
@@ -589,6 +594,8 @@ function enterDemoMode() {
   S.demoFlights = d.flights;
   S.demoExams = d.exams;
   S.demoExamAttempts = d.examAttempts;
+  S.announcements = d.announcements || [];
+  if (typeof AVANN !== "undefined" && d.announcementFiles) AVANN.registerDemoFiles(d.announcementFiles);
   S.tab = "dash";
   S.month = fd(new Date()).slice(0, 7);
   render();
@@ -780,6 +787,7 @@ async function gateApply() {
 async function gateOut() {
   if (typeof SLOT !== "undefined" && typeof SLOT.stop === "function") SLOT.stop();
   if (typeof AVERR !== "undefined" && typeof AVERR.stopAdminWatch === "function") AVERR.stopAdminWatch();
+  if (typeof AVANN !== "undefined" && typeof AVANN.stopWatch === "function") AVANN.stopWatch();
   if (fbReady()) await AVDB.signOut().catch(() => {});
   resetSessionState();
   loginView();
@@ -1279,8 +1287,97 @@ async function saLoadErrorLogs() {
   }
 }
 
+function saStartAnnWatch() {
+  if (!S.isSuperAdmin || typeof AVANN === "undefined") return;
+  AVANN.startPlatformWatch((rows) => {
+    S.saAnnouncements = rows || [];
+    if (!S.isSuperAdmin || S.demo) return;
+    if (S.saTab === "announcements") {
+      superAdminView();
+    } else {
+      const el = document.getElementById("sa-ann-tab-cnt");
+      if (el) el.textContent = String(S.saAnnouncements.filter(a => AVANN.isActiveAndValid(a)).length);
+    }
+  });
+}
+
+function saRefreshAnnCoPicker() {
+  if (typeof AVANN === "undefined") return;
+  const q = AVANN.getPlatCoQuery().trim().toLocaleLowerCase("tr");
+  const filtered = (S.saCompanies || []).filter(c => !q || String(c.name || "").toLocaleLowerCase("tr").includes(q));
+  const host = document.getElementById("sa-ann-co-checks");
+  if (host) host.innerHTML = AVANN.renderPlatformCoCheckboxes(filtered);
+  saRefreshAnnCoCount();
+}
+
+function saRefreshAnnCoCount() {
+  if (typeof AVANN === "undefined") return;
+  const sel = AVANN.getPlatTargetSelection();
+  const cnt = document.getElementById("sa-ann-co-cnt");
+  if (cnt) cnt.textContent = String(sel.selectedIds.length);
+}
+
+async function saPublishAnnouncement() {
+  if (!S.isSuperAdmin || !fbReady() || typeof AVANN === "undefined") return;
+  const title = val("sa-ann-title").trim();
+  const body = val("sa-ann-body").trim();
+  const category = val("sa-ann-cat") || "announcement";
+  const expires_at = val("sa-ann-exp") || "";
+  const sel = AVANN.getPlatTargetSelection();
+  if (!title) return toast("Duyuru başlığı girin.", true);
+  if (!body) return toast("Duyuru metnini girin.", true);
+  if (!sel.targetAll && !sel.selectedIds.length) {
+    return toast("En az bir hedef şirket seçin veya 'Tüm Şirketler' seçeneğini kullanın.", true);
+  }
+  const btn = document.getElementById("sa-ann-send");
+  if (btn) { btn.disabled = true; btn.textContent = "Yayınlanıyor…"; }
+  try {
+    const files = AVANN.getPendingFiles("platform");
+    const created = await AVDB.createAnnouncement({
+      scope: "platform",
+      company_id: "",
+      target_all_companies: sel.targetAll,
+      target_company_ids: sel.targetAll ? [] : sel.selectedIds,
+      target_group: "managers",
+      category,
+      title,
+      body,
+      expires_at,
+      created_by: S.user.id,
+      created_by_name: "AviaDoX Platform Yönetimi",
+      files,
+    });
+    AVANN.clearPendingFiles("platform");
+    AVANN.dispatchRemotePush(created).catch(() => {});
+    superAdminView();
+    toast("Platform duyurusu yayınlandı ve şirket yetkililerine bildirildi ✔");
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "📢 Duyuruyu Yayınla ve Bildir"; }
+  }
+}
+
+async function saToggleAnnouncement(id, active) {
+  if (!S.isSuperAdmin || !id) return;
+  await AVDB.updateAnnouncement(id, { active: !!active });
+  toast(active ? "Duyuru yeniden yayına alındı ✔" : "Duyuru yayından kaldırıldı");
+}
+
+async function saDeleteAnnouncement(id) {
+  if (!S.isSuperAdmin || !id) return;
+  const ann = (S.saAnnouncements || []).find(a => a.id === id);
+  const ok = await appConfirm("Bu platform duyurusu ve ekli dosyaları kalıcı olarak silinsin mi?", {
+    title: "Duyuruyu Sil",
+    confirmLabel: "Kalıcı Sil",
+    danger: true,
+  });
+  if (!ok) return;
+  const fids = ann && Array.isArray(ann.attachments) ? ann.attachments.map(x => x.id).filter(Boolean) : [];
+  await AVDB.deleteAnnouncement(id, fids);
+  toast("Duyuru silindi");
+}
+
 function saSetTab(tab) {
-  S.saTab = tab === "errors" ? "errors" : "companies";
+  S.saTab = (tab === "errors" || tab === "announcements") ? tab : "companies";
   if (S.saTab === "errors" && S.user && typeof AVERR !== "undefined") {
     AVERR.markAdminSeen(S.user.id, S.saErrLogs);
     if (!S.saErrLoaded) saLoadErrorLogs().then(() => { if (S.isSuperAdmin && !S.demo) superAdminView(); });
@@ -1578,7 +1675,7 @@ async function saRefresh() {
   }
   await loadSuperAdminCompanies();
   superAdminView();
-  toast("Şirket listesi yenilendi");
+  toast(S.saTab === "announcements" ? "Duyurular ve şirket listesi yenilendi" : "Şirket listesi yenilendi");
 }
 
 function saGetFilteredCompanies() {
@@ -1835,14 +1932,20 @@ function superAdminView() {
       <div class="sa-tabs" role="tablist" aria-label="Platform Yönetim Sekmeleri">
         <button type="button" role="tab" aria-selected="${S.saTab === "companies"}" class="${S.saTab === "companies" ? "on" : ""}" onclick="saSetTab('companies')">Şirketler<span class="sa-tab-count">${list.length}</span></button>
         <button type="button" role="tab" aria-selected="${S.saTab === "errors"}" class="${S.saTab === "errors" ? "on" : ""}" onclick="saSetTab('errors')">Hata İzleme<span class="sa-tab-count">${esc(tabCountLabel)}</span></button>
+        <button type="button" role="tab" aria-selected="${S.saTab === "announcements"}" class="${S.saTab === "announcements" ? "on" : ""}" onclick="saSetTab('announcements')">Duyurular<span id="sa-ann-tab-cnt" class="sa-tab-count">${typeof AVANN !== "undefined" ? (S.saAnnouncements || []).filter(a => AVANN.isActiveAndValid(a)).length : 0}</span></button>
       </div>
       <button type="button" class="sec sa-notif-btn${notifOn ? " is-on" : ""}" onclick="saToggleErrNotif()">${notifOn ? "🔔 Bildirimler Açık" : "🔕 Bildirimleri Aç"}</button>
     </div>
     ${liveAlertHtml}
     ${S.saErr ? `<div class="card" style="border-color:var(--er);color:var(--er)">${esc(S.saErr)}</div>` : ""}
     ${S.saTab === "companies" ? createdBox : ""}
-    ${S.saTab === "errors" ? saBuildErrorMonitoringHtml() : companiesBody}
+    ${S.saTab === "errors"
+      ? saBuildErrorMonitoringHtml()
+      : (S.saTab === "announcements" && typeof AVANN !== "undefined"
+        ? AVANN.renderPlatformTab(S.saCompanies, S.saAnnouncements)
+        : companiesBody)}
   </main>${editModal}${credModal}${errModal}`);
+  if (S.saTab === "announcements" && typeof AVANN !== "undefined") AVANN.hydrateInlineImages();
   hideSplash();
 }
 
@@ -1864,6 +1967,7 @@ async function boot(user, preferredTab) {
     }
     await loadSuperAdminCompanies();
     saStartErrorWatch();
+    saStartAnnWatch();
     if (typeof AVERR !== "undefined" && typeof AVERR.flushQueue === "function") AVERR.flushQueue().catch(() => {});
     superAdminView();
     return;
@@ -1871,6 +1975,7 @@ async function boot(user, preferredTab) {
 
   S.isSuperAdmin = false;
   if (typeof AVERR !== "undefined" && typeof AVERR.stopAdminWatch === "function") AVERR.stopAdminWatch();
+  if (typeof AVANN !== "undefined" && typeof AVANN.stopWatch === "function") AVANN.stopWatch();
   const pr = await AVDB.getProfile(user.id);
   if (!pr) {
     const rq = await AVDB.getMyJoinRequest(user.id).catch(() => null);
@@ -1898,6 +2003,7 @@ async function boot(user, preferredTab) {
   S.cmCo = null; S.cmBal = null; S.menu = 0; S.person = 0; S.pv = 0; S.month = fd(new Date()).slice(0, 7);
   render();
   hideSplash();
+  startUserAnnWatch();
   // Çevrimdışı iken kaydedilmiş tüm bekleyen GPX ve hata kayıtlarını arka planda otomatik sunucuya yükle
   syncOfflineFlightsNow(false).catch(() => {});
   if (typeof AVERR !== "undefined" && typeof AVERR.flushQueue === "function") AVERR.flushQueue().catch(() => {});
@@ -1912,6 +2018,7 @@ async function logout() {
   if (typeof FL !== "undefined") await FL.teardown();
   if (typeof SLOT !== "undefined" && typeof SLOT.stop === "function") SLOT.stop();
   if (typeof AVERR !== "undefined" && typeof AVERR.stopAdminWatch === "function") AVERR.stopAdminWatch();
+  if (typeof AVANN !== "undefined" && typeof AVANN.stopWatch === "function") AVANN.stopWatch();
   if (typeof AVNOTIF !== "undefined" && AVNOTIF.clearReminders) await AVNOTIF.clearReminders().catch(() => {});
   if (fbReady() && !S.offlineGuest && navigator.onLine) {
     await withTimeout(AVDB.signOut(), 3000, "").catch(() => {});
@@ -2042,8 +2149,93 @@ function mAlerts() {
     if (b.a && i.dl <= 10) o.push([i.dl < 0 ? "er" : "wa", b.r + ": yıllık bakım " + (i.dl < 0 ? (-i.dl) + " gün gecikti" : "için " + i.dl + " gün kaldı")]);
   });
   if (canManageUsers() && S.joins && S.joins.length) o.push(["wa", S.joins.length + " kişi şirkete katılmak için onayınızı bekliyor (Personel > Katılım istekleri)"]);
-  if (canEditSched()) o.push(...wAlerts());
+  if (canViewSched()) o.push(...wAlerts());
   return o.length ? `<div style="margin-top:14px">${o.map(x => `<div class="card row" style="border-color:var(--${x[0]})"><span>🔔 ${esc(x[1])}</span><span class="badge ${x[0]}">${x[0] === "er" ? "Acil" : "Yaklaşıyor"}</span></div>`).join("")}</div>` : "";
+}
+
+/* ---------- Duyurular (Şirket içi + Anlık Bildirim İzleyici) ---------- */
+function startUserAnnWatch() {
+  if (S.demo || S.offline || !S.user || !S.co || typeof AVANN === "undefined") return;
+  const stRec = myStaff();
+  AVANN.syncPushToken({
+    uid: S.user.id,
+    coId: S.co,
+    role: myRole(),
+    staffGroup: (stRec && stRec.r) || "",
+  });
+  AVANN.startUserWatch({
+    uid: S.user.id,
+    coId: S.co,
+    isCompanyManager: isMgr(),
+    getProfile: () => S.profile,
+    getStaff: () => myStaff(),
+    onUpdate: (items) => {
+      S.announcements = items || [];
+      if (!S.user || !S.company || S.isSuperAdmin || S.demo) return;
+      if (S.tab === "dash" || S.tab === "an") render();
+    },
+  });
+}
+
+function anView() {
+  if (typeof AVANN === "undefined") return '<div class="card mu" style="margin-top:14px">Duyuru modülü yüklenemedi.</div>';
+  return AVANN.renderCompanyTab(S.announcements, S.co, canManageAnnouncements());
+}
+
+async function coPublishAnnouncement() {
+  if (!requireOnline() || !canManageAnnouncements() || typeof AVANN === "undefined") return;
+  const title = val("co-ann-title").trim();
+  const body = val("co-ann-body").trim();
+  const target_group = val("co-ann-group") || "all";
+  const category = val("co-ann-cat") || "announcement";
+  const expires_at = val("co-ann-exp") || "";
+  if (!title) return toast("Duyuru başlığı girin.", true);
+  if (!body) return toast("Duyuru içeriğini girin.", true);
+  const btn = document.getElementById("co-ann-send");
+  if (btn) { btn.disabled = true; btn.textContent = "Yayınlanıyor…"; }
+  try {
+    const files = AVANN.getPendingFiles("company");
+    const created = await AVDB.createAnnouncement({
+      scope: "company",
+      company_id: S.co,
+      target_all_companies: false,
+      target_company_ids: [],
+      target_group,
+      category,
+      title,
+      body,
+      expires_at,
+      created_by: S.user.id,
+      created_by_name: (S.profile && S.profile.full_name) || S.user.email || "Yönetici",
+      files,
+    });
+    AVANN.clearPendingFiles("company");
+    AVANN.dispatchRemotePush(created).catch(() => {});
+    render();
+    toast("Şirket duyurusu yayınlandı ve çalışanlara bildirildi ✔");
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "📢 Duyuruyu Yayınla ve Bildir"; }
+  }
+}
+
+async function coToggleAnnouncement(id, active) {
+  if (!requireOnline() || !canManageAnnouncements() || !id) return;
+  await AVDB.updateAnnouncement(id, { active: !!active });
+  toast(active ? "Duyuru yeniden yayına alındı ✔" : "Duyuru yayından kaldırıldı");
+}
+
+async function coDeleteAnnouncement(id) {
+  if (!requireOnline() || !canManageAnnouncements() || !id) return;
+  const ann = (S.announcements || []).find(a => a.id === id);
+  const ok = await appConfirm("Bu şirket duyurusu ve ekli dosyaları kalıcı olarak silinsin mi?", {
+    title: "Duyuruyu Sil",
+    confirmLabel: "Kalıcı Sil",
+    danger: true,
+  });
+  if (!ok) return;
+  const fids = ann && Array.isArray(ann.attachments) ? ann.attachments.map(x => x.id).filter(Boolean) : [];
+  await AVDB.deleteAnnouncement(id, fids);
+  toast("Duyuru silindi");
 }
 
 /* ---------- ekranlar ---------- */
@@ -2057,13 +2249,20 @@ function avatarBox(sz, url, name) {
 function profBox() {
   const me = myStaff();
   const job = isMgr() ? ROLE_NAMES[myRole()] : ((me && me.r) || "Personel");
-  return `<div class="card" style="display:flex;align-items:center;gap:14px;margin-top:14px">${avatarBox(72)}<div style="min-width:0"><b style="font-size:17px">${esc(S.profile.full_name || S.user.email)}</b><div class="mu">${esc(job)}</div><button class="sec" style="width:auto;margin:8px 0 0;padding:6px 12px;font-size:13px" onclick="S.tab='ak';S.menu=0;render()">📷 Fotoğrafımı değiştir</button></div></div>`;
+  return `<div class="card panel-prof-card"><div class="panel-avatar-wrap">${avatarBox(64)}</div><div class="panel-hero-name">${esc(S.profile.full_name || S.user.email)}</div><div class="panel-hero-sub">${esc(job)}</div></div>`;
 }
 function logoBox() {
   const slotBadge = S.company && S.company.daily_slot_limit
-    ? `<div class="lic-pill-row"><span class="lic-chip">🎈 Slot Sayısı: ${esc(S.company.daily_slot_limit)}</span><span class="lic-chip">📅 Yıllık Lisans</span></div>`
+    ? `<div class="panel-co-chips"><span class="lic-chip">🎈 Slot: ${esc(S.company.daily_slot_limit)}</span><span class="lic-chip">📅 Yıllık Lisans</span></div>`
     : "";
-  return `<div class="card" style="text-align:center;margin-top:14px">${S.logoUrl ? `<img src="${esc(S.logoUrl)}" alt="" style="width:112px;height:112px;border-radius:50%;object-fit:cover">` : BAL(70)}<div style="margin-top:8px"><b>${esc(S.company.name)}</b></div>${slotBadge}</div>`;
+  return `<div class="card panel-co-card"><div class="panel-logo-wrap">${S.logoUrl ? `<img src="${esc(S.logoUrl)}" alt="">` : BAL(54)}</div><div class="panel-hero-name">${esc(S.company.name)}</div>${slotBadge}</div>`;
+}
+function dismissPanelAnnouncement(id) {
+  if (!id || typeof AVANN === "undefined" || typeof AVANN.dismissAnnouncement !== "function") return;
+  const uid = (S.profile && S.profile.id) || (S.user && S.user.id) || "";
+  if (uid) AVANN.dismissAnnouncement(uid, id);
+  render();
+  toast("Duyuru kapatıldı");
 }
 function isTrMenuOpen() {
   if (S.trMenuOpen === true) return true;
@@ -2074,14 +2273,58 @@ function toggleTrMenu() {
   S.trMenuOpen = !isTrMenuOpen();
   render();
 }
+function isPlMenuOpen() {
+  if (S.plMenuOpen === true) return true;
+  if (S.plMenuOpen === false) return false;
+  return S.tab === "pl" || S.tab === "pl_f" || S.tab === "pl_w";
+}
+function togglePlMenu() {
+  S.plMenuOpen = !isPlMenuOpen();
+  render();
+}
+function isAkMenuOpen() {
+  if (S.akMenuOpen === true) return true;
+  if (S.akMenuOpen === false) return false;
+  return ["ak", "ak_u", "ak_p", "ak_s", "ak_f", "ak_i"].includes(S.tab);
+}
+function toggleAkMenu() {
+  S.akMenuOpen = !isAkMenuOpen();
+  render();
+}
+function akSubItems() {
+  const out = [];
+  if (!S.offlineGuest && !isCamo() && canManageUsers()) out.push(["ak_u", "👥", "Kullanıcı Ayarı"]);
+  if (!S.offlineGuest) out.push(["ak_p", "👤", "Profil Ayarları"]);
+  if (!isCamo()) out.push(["ak_s", "🚩", "Slot Ayarı"]);
+  if (!isCamo()) out.push(["ak_f", "🛰️", "Flight Log Ayarı"]);
+  if (!S.offlineGuest) out.push(["ak_i", "🛠️", "Sorun Bildir"]);
+  return out;
+}
 function navBtns() {
   const items = S.offlineGuest
-    ? [["fl", "🛰️", "Flight Log"], ["wx", "🌤️", "Hava Durumu"], ["ak", "⚙️", "Ayarlar"]]
+    ? [["fl", "🛰️", "Flight Log"], ["wx", "🌤️", "Hava Durumu"], ["ak_group", "⚙️", "Ayarlar"]]
     : isCamo()
-      ? [["cm", "🏢", "Şirketler"], ["ak", "⚙️", "Ayarlar"]]
-      : [["dash", "📊", "Panel"], ["co", "🏢", "Şirket"], ["pe", "👥", "Personel"], ["bk", "🔧", "Bakım"], ["wx", "🌤️", "Hava Durumu"], ["sm", "🚩", "Slot Merkezi"], ["tr_group", "🎓", "Eğitimler"], ["pl", "⏱️", "Çizelge"], ["fl", "🛰️", "Flight Log"], ["ak", "⚙️", "Ayarlar"]].filter(t => t[0] !== "pl" || canEditSched());
+      ? [["cm", "🏢", "Şirketler"], ["ak_group", "⚙️", "Ayarlar"]]
+      : [
+          ["dash", "📊", "Panel"],
+          ["an", "📢", "Duyurular"],
+          ["co", "🏢", "Şirket"],
+          ["pe", "👥", "Personel"],
+          ["bk", "🔧", "Bakım"],
+          ["wx", "🌤️", "Hava Durumu"],
+          ["sm", "🚩", "Slot Merkezi"],
+          ["tr_group", "🎓", "Eğitimler"],
+          ["pl_group", "⏱️", "Çizelge"],
+          ["fl", "🛰️", "Flight Log"],
+          ["ak_group", "⚙️", "Ayarlar"],
+        ].filter(t => (t[0] !== "pl_group" || canViewSched()) && (t[0] !== "an" || canManageAnnouncements()));
   const trOpen = isTrMenuOpen();
   const trActive = S.tab === "tr" || S.tab === "ex";
+  const plOpen = isPlMenuOpen();
+  const plActive = S.tab === "pl" || S.tab === "pl_f" || S.tab === "pl_w";
+  const akOpen = isAkMenuOpen();
+  const akActive = ["ak", "ak_u", "ak_p", "ak_s", "ak_f", "ak_i"].includes(S.tab);
+  const akSubs = akSubItems();
   return items.map(t => {
     if (t[0] === "tr_group") {
       return `<div class="nav-sub-wrap">
@@ -2091,6 +2334,33 @@ function navBtns() {
         ${trOpen ? `<div class="nav-sub">
           <button type="button" class="${S.tab === "tr" ? "on" : ""}" onclick="S.tab='tr';S.trMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">📅 Eğitim Planı</button>
           <button type="button" class="${S.tab === "ex" ? "on" : ""}" onclick="S.tab='ex';S.trMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">📝 Online Sınav</button>
+        </div>` : ""}
+      </div>`;
+    }
+    if (t[0] === "pl_group") {
+      return `<div class="nav-sub-wrap">
+        <div class="nav-parent-row ${plActive ? "on" : ""}">
+          <button type="button" class="nav-parent-main ${S.tab === "pl" ? "on" : ""}" onclick="S.tab='pl';S.plMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">
+            <span>${t[1]} ${t[2]}</span>
+          </button>
+          <button type="button" class="nav-parent-caret" onclick="togglePlMenu()" aria-label="Çizelge alt menüsünü aç/kapat" aria-expanded="${plOpen ? "true" : "false"}">${plOpen ? "▾" : "▸"}</button>
+        </div>
+        ${plOpen ? `<div class="nav-sub">
+          <button type="button" class="${S.tab === "pl_f" ? "on" : ""}" onclick="S.tab='pl_f';S.plMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">✈️ Uçuş Çizelgesi</button>
+          <button type="button" class="${S.tab === "pl_w" ? "on" : ""}" onclick="S.tab='pl_w';S.plMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">🕓 Çalışma Saati</button>
+        </div>` : ""}
+      </div>`;
+    }
+    if (t[0] === "ak_group") {
+      return `<div class="nav-sub-wrap">
+        <div class="nav-parent-row ${akActive ? "on" : ""}">
+          <button type="button" class="nav-parent-main ${S.tab === "ak" ? "on" : ""}" onclick="S.tab='ak';S.akMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">
+            <span>${t[1]} ${t[2]}</span>
+          </button>
+          <button type="button" class="nav-parent-caret" onclick="toggleAkMenu()" aria-label="Ayarlar alt menüsünü aç/kapat" aria-expanded="${akOpen ? "true" : "false"}">${akOpen ? "▾" : "▸"}</button>
+        </div>
+        ${akOpen ? `<div class="nav-sub">
+          ${akSubs.map(sub => `<button type="button" class="${S.tab === sub[0] ? "on" : ""}" onclick="S.tab='${sub[0]}';S.akMenuOpen=true;S.bal=null;S.pv=0;S.menu=0;render()">${sub[1]} ${sub[2]}</button>`).join("")}
         </div>` : ""}
       </div>`;
     }
@@ -2110,20 +2380,25 @@ function render() {
     try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
   }
   if (typeof SLOT !== "undefined" && !isCamo() && !S.demo) SLOT.start();
-  if (S.tab === "pl" && !canEditSched()) S.tab = "dash";
-  if (isCamo() && !["cm", "ak"].includes(S.tab)) S.tab = "cm";
-  if (S.offlineGuest && !["fl", "wx", "ak"].includes(S.tab)) S.tab = "fl";
+  if (["pl", "pl_f", "pl_w"].includes(S.tab) && !canViewSched()) S.tab = "dash";
+  if (S.tab === "an" && !canManageAnnouncements()) S.tab = "dash";
+  if (S.tab === "ak_u" && (!canManageUsers() || isCamo() || S.offlineGuest)) S.tab = "ak";
+  if (isCamo() && !["cm", "ak", "ak_p", "ak_i"].includes(S.tab)) S.tab = "cm";
+  if (S.offlineGuest && !["fl", "wx", "ak", "ak_s", "ak_f"].includes(S.tab)) S.tab = "fl";
   const demoBar = S.demo
     ? `<div class="demo-bar"><span>🚀 Tanıtım Demosu · Slot Sayısı: ${esc(S.company.daily_slot_limit || 6)} · Yıllık Lisans Örneği — Değişiklikler kaydedilmez</span><button type="button" onclick="exitDemoMode()">Giriş Ekranına Dön</button></div>`
     : "";
   const offBar = S.offline
     ? `<div class="offline-bar"><span>📡 Çevrimdışı mod${S.offlineGuest ? " (Flight Log)" : " (önbellek)"}</span><button onclick="tryReconnect()">↻ Bağlan</button></div>`
     : "";
-  const head = `<header class="app-header"><div class="app-header-in"><div class="cn"><span class="cb">AviaDoX</span><span>🏢 ${esc(S.company.name)}</span></div>${demoBar}${offBar}<div class="top"><button class="hb" onclick="S.menu=1;render()">☰</button><div style="flex:1;min-width:0"><h1>${TITLES[S.tab]}</h1><div class="mu">Hoş geldin, ${esc(S.profile.full_name || S.user.email)}${isMgr() ? " · " + ROLE_NAMES[myRole()] : ""}</div></div><button class="sec" onclick="logout()">${S.demo || S.offlineGuest ? "Giriş" : "Çıkış"}</button></div></div></header>`;
+  const head = `<header class="app-header"><div class="app-header-in"><div class="cn"><span class="cb">AviaDoX</span><span>🏢 ${esc(S.company.name)}</span></div>${demoBar}${offBar}<div class="top"><button class="hb" onclick="S.menu=1;render()">☰</button><div style="flex:1;min-width:0"><h1>${TITLES[S.tab] || "AviaDoX"}</h1><div class="mu">Hoş geldin, ${esc(S.profile.full_name || S.user.email)}${isMgr() ? " · " + ROLE_NAMES[myRole()] : ""}</div></div><button class="sec" onclick="logout()">${S.demo || S.offlineGuest ? "Giriş" : "Çıkış"}</button></div></div></header>`;
   let b = "";
   if (S.tab === "dash") b = dashView();
+  else if (S.tab === "an") b = anView();
   else if (S.tab === "bk") b = S.bal ? balView() : bkView();
-  else if (S.tab === "pl") b = plView();
+  else if (S.tab === "pl") b = plOverviewView();
+  else if (S.tab === "pl_f") b = plFlightView();
+  else if (S.tab === "pl_w") b = plWorkView();
   else if (S.tab === "fl") b = '<div id="flhost"></div>';
   else if (S.tab === "wx") b = '<div id="wxhost"></div>';
   else if (S.tab === "sm") b = '<div id="smhost"></div>';
@@ -2131,10 +2406,17 @@ function render() {
   else if (S.tab === "cm") b = cmView();
   else if (S.tab === "tr") b = trView();
   else if (S.tab === "ak") b = setView();
+  else if (S.tab === "ak_u") b = setUsersView();
+  else if (S.tab === "ak_p") b = setProfileView();
+  else if (S.tab === "ak_s") b = setSlotView();
+  else if (S.tab === "ak_f") b = setFlightLogView();
+  else if (S.tab === "ak_i") b = setIssueView();
   else if (S.tab === "pe") b = peView();
   else b = coView();
   $(`${sideNav()}${head}<main class="wrap app-main">${b}</main>${S.menu ? nav() : ""}`);
   document.body.classList.add("hasside");
+  if (S.tab === "dash" && typeof AVANN !== "undefined") AVANN.hydrateInlineImages();
+  if (S.tab === "pl_f") coSync();
   if (S.tab === "sm" && typeof SLOT !== "undefined") SLOT.mount(document.getElementById("smhost"));
   if (S.tab === "wx" && typeof WX !== "undefined") WX.mount(document.getElementById("wxhost"));
   if (S.tab === "fl" && typeof FL !== "undefined") FL.mount(document.getElementById("flhost"), S.co);
@@ -2277,7 +2559,8 @@ function dashView() {
   const c = S.docs.filter(d => d.k === "co").length, p = S.docs.filter(d => d.k === "pe").length;
   const ex = S.docs.filter(d => st(d.d)[0] === "er" && d.d), so = S.docs.filter(d => st(d.d)[0] === "wa");
   const who = d => d.k === "co" ? "Şirket" : nm(d.sid);
-  return `${profBox()}${logoBox()}${mAlerts()}<div class="grid" style="margin-top:14px"><div class="card stat"><b>${c}</b><span class="mu">Şirket evrakı</span></div>
+  const annHtml = typeof AVANN !== "undefined" ? AVANN.renderPanelCards(S.announcements, S.profile, myStaff(), S.co) : "";
+  return `${annHtml}<div class="panel-hero-row">${profBox()}${logoBox()}</div>${mAlerts()}<div class="grid" style="margin-top:14px"><div class="card stat"><b>${c}</b><span class="mu">Şirket evrakı</span></div>
   <div class="card stat"><b>${p}</b><span class="mu">Personel evrakı</span></div>
   <div class="card stat"><b style="color:var(--wa)">${so.length}</b><span class="mu">30 gün içinde dolacak</span></div>
   <div class="card stat"><b style="color:var(--er)">${ex.length}</b><span class="mu">Süresi dolmuş</span></div></div>
@@ -2538,36 +2821,100 @@ ${ad ? `<details class="card"><summary><b>✏️ Bilgileri düzenle (yönetici)<
 <button class="x" onclick="run(()=>delB('${bid}'))">🗑 Balonu çıkar</button></details>` : ""}</div>`;
 }
 
+function isPilotRole(r) {
+  return r === "Pilot" || r === "Gözlemci Pilot" || r === "Co-Pilot";
+}
+function plPilotsAndSids(rows) {
+  const pil = S.people.filter(x => isPilotRole(x.r));
+  const ord = id => { const x = S.allStaff.find(p => p.id === id); return x ? x.o : 99999; };
+  const rowPilotIds = (rows || []).map(l => l.sid).filter(sid => {
+    const rec = S.allStaff.find(p => p.id === sid);
+    return !rec || isPilotRole(rec.r);
+  });
+  const sids = [...new Set([...pil.map(x => x.id), ...rowPilotIds])].sort((a, b) => ord(a) - ord(b));
+  return { pil, sids };
+}
+function plMonthMeta() {
+  const cur = fd(new Date()).slice(0, 7);
+  const ms = [...new Set([cur, ...S.logs.filter(l => l.d).map(l => l.d.slice(0, 7))])].sort().reverse();
+  if (!ms.includes(S.month)) S.month = cur;
+  const m = S.month;
+  const ed = m === cur;
+  const rows = S.logs.filter(l => l.d && l.d.slice(0, 7) === m).sort((a, b) => b.d.localeCompare(a.d));
+  const [y, mo] = cur.split("-"), last = String(new Date(y, mo, 0).getDate()).padStart(2, "0"), today = fd(new Date());
+  return { cur, ms, m, ed, rows, last, today };
+}
 function wInfo(sids) {
   const wk = mon(fd(new Date()));
-  return `<div class="card"><b>📅 Bu hafta uçuş günleri</b><div class="mu" style="margin:4px 0 8px">Kural: haftada en fazla 6 gün. Alana gidilen iptal günü de uçtu sayılır. 5. günde uyarı verilir. Bir gün önceden iptal (❌) günü sayacı sıfırlar.</div>${sids.map(sid => { const n = wc(sid, wk), c = n >= 6 ? "er" : n === 5 ? "wa" : "ok"; return `<div class="row" style="margin-bottom:6px"><span>${esc(nm(sid))}</span><span class="badge ${c}">${n} / 6 gün</span></div>`; }).join("")}</div>`;
+  return `<div class="card"><b>📅 Bu hafta uçuş günleri</b><div class="mu" style="margin:4px 0 8px">Kural: haftada en fazla 6 gün. Alana gidilen iptal günü de uçtu sayılır. 5. günde uyarı verilir. Bir gün önceden iptal (❌) günü sayacı sıfırlar.</div>${sids.length ? sids.map(sid => { const n = wc(sid, wk), c = n >= 6 ? "er" : n === 5 ? "wa" : "ok"; return `<div class="row" style="margin-bottom:6px"><span>${esc(nm(sid))}</span><span class="badge ${c}">${n} / 6 gün</span></div>`; }).join("") : '<p class="mu">Henüz Pilot veya Gözlemci Pilot kaydı yok.</p>'}</div>`;
 }
-function grid(m, sids, rows) {
-  const [y, mo] = m.split("-"), n = new Date(y, mo, 0).getDate(), pr = { u: 4, c: 3, i: 2, n: 1 }, c = {}, hv = {}, ed = m === fd(new Date()).slice(0, 7) && canEditSched(), F = S.plTab !== "w", key = F ? "f" : "w";
+function grid(m, sids, rows, mode) {
+  const [y, mo] = m.split("-"), n = new Date(y, mo, 0).getDate(), pr = { u: 4, c: 3, i: 2, n: 1 }, c = {}, hv = {}, ed = m === fd(new Date()).slice(0, 7) && canEditSched(), F = mode !== "w", key = F ? "f" : "w";
   rows.forEach(l => { const k = l.sid + "|" + Number(l.d.slice(8)); if (!c[k] || pr[l.s] > pr[c[k]]) c[k] = l.s; hv[k] = (hv[k] || 0) + (F && isCo(l.sid) ? l[key] : toMin(l[key])); });
   const days = Array.from({ length: n }, (_, i) => i + 1), tt = {};
   rows.forEach(l => { tt[l.sid] = (tt[l.sid] || 0) + (F && isCo(l.sid) ? l[key] : toMin(l[key])); });
   const tc = 'style="text-align:center;font-weight:700;white-space:nowrap;padding:4px 8px"';
   const cell = k => hv[k] > 0 ? (F && isCo(k.split("|")[0]) ? hv[k] : fmtHM(hv[k])) : (c[k] && c[k] !== "u" ? ST[c[k]][0] : "");
-  return `<h2>${esc(mn(m))} ${F ? "uçuş saati" : "çalışma saati"} çizelgesi</h2><div style="overflow-x:auto"><table class="gt"><tr><th class="nm"></th>${days.map(d => `<th>${d}</th>`).join("")}<th ${tc}>${F ? "Uçuş saati toplamı" : "Çalışma saati toplamı"}</th></tr>${sids.map(sid => `<tr><td class="nm">${esc(nm(sid))}</td>${days.map(d => { const k = sid + "|" + d; return ed ? `<td style="cursor:pointer" title="Düzenle / ekle" onclick="cellEdit('${jsEsc(sid)}',${d})">${cell(k)}</td>` : `<td>${cell(k)}</td>`; }).join("")}<td ${tc}>${F && isCo(sid) ? (tt[sid] || 0) + " gün" : fmtHM(tt[sid] || 0) + " sa"}</td></tr>`).join("")}</table></div><p class="mu">${ed ? "Girmek, düzeltmek veya silmek için tablodaki hücreye dokun. " : ""}Rakamlar o gün girilen saattir. 🏖️ İzinli · 🚫 Alana gidildi, uçuş iptal · ❌ Önceden iptal, alana gidilmedi</p>`;
+  return `<h2>${esc(mn(m))} ${F ? "uçuş saati" : "çalışma saati"} çizelgesi</h2><div style="overflow-x:auto"><table class="gt"><tr><th class="nm"></th>${days.map(d => `<th>${d}</th>`).join("")}<th ${tc}>${F ? "Uçuş saati toplamı" : "Çalışma saati toplamı"}</th></tr>${sids.map(sid => `<tr><td class="nm">${esc(nm(sid))}</td>${days.map(d => { const k = sid + "|" + d; return ed ? `<td style="cursor:pointer" title="Düzenle / ekle" onclick="cellEdit('${jsEsc(sid)}',${d},'${F ? "f" : "w"}')">${cell(k)}</td>` : `<td>${cell(k)}</td>`; }).join("")}<td ${tc}>${F && isCo(sid) ? (tt[sid] || 0) + " gün" : fmtHM(tt[sid] || 0) + " sa"}</td></tr>`).join("")}</table></div><p class="mu">${ed ? "Girmek, düzeltmek veya silmek için tablodaki hücreye dokun. " : ""}Rakamlar o gün girilen saattir. 🏖️ İzinli · 🚫 Alana gidildi, uçuş iptal · ❌ Önceden iptal, alana gidilmedi</p>`;
 }
-function plView() {
-  const cur = fd(new Date()).slice(0, 7), ed = S.month === cur;
-  const ms = [...new Set([cur, ...S.logs.filter(l => l.d).map(l => l.d.slice(0, 7))])].sort().reverse();
-  if (!ms.includes(S.month)) S.month = cur;
-  const m = S.month;
-  const rows = S.logs.filter(l => l.d && l.d.slice(0, 7) === m).sort((a, b) => b.d.localeCompare(a.d));
-  const tot = {}; rows.forEach(l => { const t = tot[l.sid] = tot[l.sid] || { w: 0, f: 0, g: new Set() }; t.w += toMin(l.w); t.f += isCo(l.sid) ? l.f : toMin(l.f); if (l.s === "u") t.g.add(l.d); });
-  let pil = S.people.filter(x => x.r === "Pilot" || x.r === "Gözlemci Pilot" || x.r === "Co-Pilot"); if (!pil.length) pil = S.people;
-  const ord = id => { const x = S.allStaff.find(p => p.id === id); return x ? x.o : 99999; };
-  const sids = [...new Set([...pil.map(x => x.id), ...Object.keys(tot)])].sort((a, b) => ord(a) - ord(b));
-  const ordCard = canEditCo() ? `<details class="card"><summary><b>↕ Çizelge isim sırası</b></summary><div style="height:8px"></div>${sids.map((id, i) => `<div class="row" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span style="flex:1">${i + 1}. ${esc(nm(id))}</span><button class="sec" style="width:auto;margin:0;padding:4px 12px" ${i ? "" : "disabled"} onclick="run(()=>moveP('${jsEsc(id)}',-1))">▲</button><button class="sec" style="width:auto;margin:0;padding:4px 12px" ${i < sids.length - 1 ? "" : "disabled"} onclick="run(()=>moveP('${jsEsc(id)}',1))">▼</button></div>`).join("")}</details>` : "";
-  const [y, mo] = cur.split("-"), last = String(new Date(y, mo, 0).getDate()).padStart(2, "0"), today = fd(new Date());
-  const form = `<div class="card"><b>Günlük kayıt</b><div style="height:8px"></div><input id="pd" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><select id="pp" onchange="coSync()">${pil.map(x => `<option value="${esc(x.id)}">${esc(x.n)}${x.r === "Gözlemci Pilot" || x.r === "Co-Pilot" ? " (Gözlemci Pilot)" : ""}</option>`).join("")}</select><select id="ps" onchange="coSync()"><option value="u">✈️ Uçtu</option><option value="i">🏖️ İzinli</option><option value="c">🚫 Alana gidildi, uçuş iptal</option><option value="n">❌ Önceden iptal (alana gidilmedi)</option></select><select id="psh" onchange="shiftPick(this.value)"><option value="">Giriş-çıkış saati (seçiniz)</option>${SHIFTS.map(x => `<option value="${esc(x)}">${esc(x.replace("-", " - "))}</option>`).join("")}</select><input id="pw" type="number" min="0" step="any" placeholder="Çalışma süresi (SS.DD, örn. 00.55)"><input id="pf" type="number" title="Gözlemci Pilot: uçtuysa 1" min="0" step="any" placeholder="Uçuş süresi (SS.DD, örn. 00.55)"><button onclick="run(addL)">Kaydet</button></div>`;
-  const bulk = `<details class="card"><summary><b>🗓 Toplu işaretle (izin / iptal)</b></summary><div style="height:8px"></div><div class="mu">Başlangıç - bitiş tarihi</div><input id="bd1" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><input id="bd2" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><select id="bs"><option value="i">🏖️ İzinli</option><option value="n">❌ Önceden iptal (alana gidilmedi)</option><option value="c">🚫 Alana gidildi, uçuş iptal</option></select><div style="margin:8px 0">${pil.map(x => `<label style="display:block;padding:3px 0"><input type="checkbox" class="bp" value="${esc(x.id)}" checked style="width:auto;margin-right:8px">${esc(x.n)}${x.r === "Gözlemci Pilot" || x.r === "Co-Pilot" ? " (Gözlemci Pilot)" : ""}</label>`).join("")}</div><button onclick="run(bulkMark)">Seçililere uygula</button></details>`;
-  const sum = Object.keys(tot).map(sid => { const t = tot[sid]; return `<div class="card"><b>${esc(nm(sid))}</b><div class="grid" style="grid-template-columns:repeat(3,1fr);margin-top:8px"><div><b>${t.g.size}</b><div class="mu">uçuş günü</div></div><div><b>${fmtHM(t.w)}</b><div class="mu">çalışma sa.</div></div><div><b>${isCo(sid) ? t.f : fmtHM(t.f)}</b><div class="mu">${isCo(sid) ? "uçuş günü (Gözlemci Pilot)" : "uçuş sa."}</div></div></div></div>`; }).join("");
-  const list = rows.map(l => `<div class="card row"><div><b>${esc(nm(l.sid))}</b><div class="mu">${esc(l.d)} · ${ST[l.s].join(" ")} · ${l.sh ? "giriş-çıkış " + esc(l.sh.replace("-", " - ")) + " · " : ""}çalışma ${fmtHM(toMin(l.w))} sa · uçuş ${isCo(l.sid) ? l.f + " gün" : fmtHM(toMin(l.f)) + " sa"}</div></div>${ed && canEditSched() ? `<button class="x" onclick="run(()=>delL('${jsEsc(l.id)}'))">Sil</button>` : ""}</div>`).join("");
-  return `<div style="margin-top:14px">${wInfo(sids)}<select onchange="S.month=this.value;render()">${ms.map(x => `<option value="${esc(x)}" ${x === m ? "selected" : ""}>${esc(mn(x))}${x === cur ? " (güncel)" : " (arşiv)"}</option>`).join("")}</select><div style="display:flex;gap:8px;margin:14px 0 4px"><button class="${S.plTab !== "w" ? "" : "x"}" onclick="S.plTab='f';render()">✈️ Uçuş saati çizelgesi</button><button class="${S.plTab === "w" ? "" : "x"}" onclick="S.plTab='w';render()">🕓 Çalışma saati çizelgesi</button></div>${grid(m, sids, rows)}${ordCard}${ed && canEditSched() ? bulk : ""}${ed ? form : '<div class="card mu">📁 Arşivlenmiş ay: sadece görüntülenir.</div>'}<h2>${esc(mn(m))} özeti</h2>${sum || '<p class="mu">Bu ay kayıt yok.</p>'}<h2>Günlük kayıtlar</h2>${list || '<p class="mu">Kayıt yok.</p>'}</div>`;
+
+function plOverviewView() {
+  const { cur, rows, last, today } = plMonthMeta();
+  const { pil, sids } = plPilotsAndSids(rows);
+  const canEd = canEditSched();
+  const quickLinks = `<div class="pl-quick-links">
+    <button type="button" class="sec" onclick="S.tab='pl_f';S.plMenuOpen=true;render()">✈️ Uçuş Çizelgesini Aç</button>
+    <button type="button" class="sec" onclick="S.tab='pl_w';S.plMenuOpen=true;render()">🕓 Çalışma Saati</button>
+  </div>`;
+  const ordCard = `<div class="card"><b>↕ Çizelge isim sıra değişikliği</b><div class="mu" style="margin:4px 0 8px">Pilot ve Gözlemci Pilotların Uçuş ve Çalışma Saati çizelgelerindeki görünüm sırasını belirleyin.${canEd ? "" : " (Yalnızca Şirket Yöneticisi veya yetkilendirdiği kişi değiştirebilir.)"}</div>${sids.length ? sids.map((id, i) => `<div class="row" style="display:flex;align-items:center;gap:8px;padding:4px 0"><span style="flex:1">${i + 1}. ${esc(nm(id))}</span>${canEd ? `<button class="sec" style="width:auto;margin:0;padding:4px 12px" ${i ? "" : "disabled"} onclick="run(()=>moveP('${jsEsc(id)}',-1))">▲</button><button class="sec" style="width:auto;margin:0;padding:4px 12px" ${i < sids.length - 1 ? "" : "disabled"} onclick="run(()=>moveP('${jsEsc(id)}',1))">▼</button>` : ""}</div>`).join("") : '<p class="mu">Henüz Pilot veya Gözlemci Pilot yok.</p>'}</div>`;
+  const bulkCard = canEd
+    ? `<div class="card"><b>🗓 Toplu izin / iptal</b><div class="mu" style="margin:4px 0 8px">Seçilen tarih aralığı ve pilotlar için toplu izin veya iptal durumu işleyin.</div><div class="mu">Başlangıç - bitiş tarihi</div><input id="bd1" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><input id="bd2" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><select id="bs"><option value="i">🏖️ İzinli</option><option value="n">❌ Önceden iptal (alana gidilmedi)</option><option value="c">🚫 Alana gidildi, uçuş iptal</option></select><div style="margin:8px 0">${pil.length ? pil.map(x => `<label style="display:block;padding:3px 0"><input type="checkbox" class="bp" value="${esc(x.id)}" checked style="width:auto;margin-right:8px">${esc(x.n)}${x.r === "Gözlemci Pilot" || x.r === "Co-Pilot" ? " (Gözlemci Pilot)" : ""}</label>`).join("") : '<p class="mu">Pilot bulunamadı.</p>'}</div><button onclick="run(bulkMark)">Seçililere uygula</button></div>`
+    : `<div class="card mu"><b>🗓 Toplu izin / iptal</b><div style="margin-top:6px">Çizelge veri girişi ve toplu izin işlemi yalnızca Şirket Yöneticisi veya yöneticinin Ayarlar &gt; Kullanıcı Ayarı bölümünden yetkilendirdiği kişi tarafından yapılabilir.</div></div>`;
+  return `<div style="margin-top:14px">${quickLinks}${wInfo(sids)}${ordCard}${bulkCard}</div>`;
+}
+
+function plFlightView() {
+  const { cur, ms, m, ed, rows, last, today } = plMonthMeta();
+  const { pil, sids } = plPilotsAndSids(rows);
+  const canEd = canEditSched();
+  const tot = {};
+  rows.forEach(l => {
+    const t = tot[l.sid] = tot[l.sid] || { f: 0, g: new Set() };
+    t.f += isCo(l.sid) ? l.f : toMin(l.f);
+    if (l.s === "u" && (l.f > 0 || isCo(l.sid))) t.g.add(l.d);
+  });
+  const form = canEd
+    ? `<div class="card"><b>✈️ Günlük uçuş kaydı</b><div style="height:8px"></div><input id="pd" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><select id="pp" onchange="coSync()">${pil.map(x => `<option value="${esc(x.id)}">${esc(x.n)}${x.r === "Gözlemci Pilot" || x.r === "Co-Pilot" ? " (Gözlemci Pilot)" : ""}</option>`).join("")}</select><select id="ps" onchange="coSync()"><option value="u">✈️ Uçtu</option><option value="i">🏖️ İzinli</option><option value="c">🚫 Alana gidildi, uçuş iptal</option><option value="n">❌ Önceden iptal (alana gidilmedi)</option></select><input id="pf" type="number" title="Gözlemci Pilot: uçtuysa 1" min="0" step="any" placeholder="Uçuş süresi (SS.DD, örn. 01.05)"><button onclick="run(addFlightL)">Uçuş Kaydını Kaydet</button></div>`
+    : `<div class="card mu">👁️ Salt okunur görünüm — uçuş verisi girişi yalnızca Şirket Yöneticisi veya yetkilendirdiği kişi tarafından yapılabilir.</div>`;
+  const sum = Object.keys(tot).filter(sid => sids.includes(sid)).map(sid => {
+    const t = tot[sid];
+    return `<div class="card"><b>${esc(nm(sid))}</b><div class="grid" style="margin-top:8px"><div><b>${t.g.size}</b><div class="mu">uçuş günü</div></div><div><b>${isCo(sid) ? t.f : fmtHM(t.f)}</b><div class="mu">${isCo(sid) ? "uçuş günü (Gözlemci Pilot)" : "uçuş sa."}</div></div></div></div>`;
+  }).join("");
+  const flightRows = rows.filter(l => sids.includes(l.sid) && (l.f > 0 || l.s !== "u"));
+  const list = flightRows.map(l => `<div class="card row"><div><b>${esc(nm(l.sid))}</b><div class="mu">${esc(l.d)} · ${ST[l.s].join(" ")} · uçuş ${isCo(l.sid) ? l.f + " gün" : fmtHM(toMin(l.f)) + " sa"}</div></div>${ed && canEd ? `<button class="x" onclick="run(()=>delFlightL('${jsEsc(l.id)}'))">Sil</button>` : ""}</div>`).join("");
+  return `<div style="margin-top:14px"><select onchange="S.month=this.value;render()">${ms.map(x => `<option value="${esc(x)}" ${x === m ? "selected" : ""}>${esc(mn(x))}${x === cur ? " (güncel)" : " (arşiv)"}</option>`).join("")}</select>${grid(m, sids, rows, "f")}${ed ? form : '<div class="card mu">📁 Arşivlenmiş ay: sadece görüntülenir.</div>'}<h2>${esc(mn(m))} uçuş özeti</h2>${sum || '<p class="mu">Bu ay uçuş kaydı yok.</p>'}<h2>Günlük uçuş kayıtları</h2>${list || '<p class="mu">Uçuş kaydı yok.</p>'}</div>`;
+}
+
+function plWorkView() {
+  const { cur, ms, m, ed, rows, last, today } = plMonthMeta();
+  const { pil, sids } = plPilotsAndSids(rows);
+  const canEd = canEditSched();
+  const tot = {};
+  rows.forEach(l => {
+    const t = tot[l.sid] = tot[l.sid] || { w: 0, g: new Set() };
+    t.w += toMin(l.w);
+    if (l.w > 0 || l.s === "u" || l.s === "c") t.g.add(l.d);
+  });
+  const form = canEd
+    ? `<div class="card"><b>🕓 Günlük çalışma saati kaydı</b><div style="height:8px"></div><input id="wd" type="date" value="${today}" min="${cur}-01" max="${cur}-${last}"><select id="wp">${pil.map(x => `<option value="${esc(x.id)}">${esc(x.n)}${x.r === "Gözlemci Pilot" || x.r === "Co-Pilot" ? " (Gözlemci Pilot)" : ""}</option>`).join("")}</select><select id="ws"><option value="u">✈️ Görevde / Uçtu</option><option value="c">🚫 Alana gidildi, uçuş iptal</option><option value="i">🏖️ İzinli</option><option value="n">❌ Önceden iptal (alana gidilmedi)</option></select><select id="wsh" onchange="shiftPick(this.value,'ww')"><option value="">Giriş-çıkış saati (seçiniz)</option>${SHIFTS.map(x => `<option value="${esc(x)}">${esc(x.replace("-", " - "))}</option>`).join("")}</select><input id="ww" type="number" min="0" step="any" placeholder="Çalışma süresi (SS.DD, örn. 04.00)"><button onclick="run(addWorkL)">Çalışma Kaydını Kaydet</button></div>`
+    : `<div class="card mu">👁️ Salt okunur görünüm — çalışma saati verisi girişi yalnızca Şirket Yöneticisi veya yetkilendirdiği kişi tarafından yapılabilir.</div>`;
+  const sum = Object.keys(tot).filter(sid => sids.includes(sid)).map(sid => {
+    const t = tot[sid];
+    return `<div class="card"><b>${esc(nm(sid))}</b><div class="grid" style="margin-top:8px"><div><b>${t.g.size}</b><div class="mu">görev günü</div></div><div><b>${fmtHM(t.w)}</b><div class="mu">toplam çalışma sa.</div></div></div></div>`;
+  }).join("");
+  const workRows = rows.filter(l => sids.includes(l.sid) && (l.w > 0 || l.sh || l.s !== "u"));
+  const list = workRows.map(l => `<div class="card row"><div><b>${esc(nm(l.sid))}</b><div class="mu">${esc(l.d)} · ${ST[l.s].join(" ")} · ${l.sh ? "giriş-çıkış " + esc(l.sh.replace("-", " - ")) + " · " : ""}çalışma ${fmtHM(toMin(l.w))} sa</div></div>${ed && canEd ? `<button class="x" onclick="run(()=>delWorkL('${jsEsc(l.id)}'))">Sil</button>` : ""}</div>`).join("");
+  return `<div style="margin-top:14px"><select onchange="S.month=this.value;render()">${ms.map(x => `<option value="${esc(x)}" ${x === m ? "selected" : ""}>${esc(mn(x))}${x === cur ? " (güncel)" : " (arşiv)"}</option>`).join("")}</select>${grid(m, sids, rows, "w")}${ed ? form : '<div class="card mu">📁 Arşivlenmiş ay: sadece görüntülenir.</div>'}<h2>${esc(mn(m))} çalışma saati özeti</h2>${sum || '<p class="mu">Bu ay çalışma kaydı yok.</p>'}<h2>Günlük çalışma saati kayıtları</h2>${list || '<p class="mu">Çalışma kaydı yok.</p>'}</div>`;
 }
 
 function joinCard() {
@@ -2584,11 +2931,17 @@ function usersCard() {
       : (isAdmin()
         ? `<label class="u-perm-row"><input type="checkbox" ${u.canViewAllFlights ? "checked" : ""} onchange="run(()=>toggleFlightAccess('${uid}',this.checked))"><span>🛰️ Tüm pilot uçuş kayıtlarını (Flight Log) görebilir &amp; izleyebilir</span></label>`
         : (u.canViewAllFlights ? `<div class="mu u-perm-note">🛰️ Tüm pilot uçuş kayıtlarını görme yetkisi var</div>` : ""));
+    const schedPermRow = u.role === "admin"
+      ? `<div class="mu u-perm-note">⏱️ Çizelge veri girişi ve düzenleme yetkisi var (Yönetici)</div>`
+      : (isAdmin()
+        ? `<label class="u-perm-row"><input type="checkbox" ${u.canEditSchedule ? "checked" : ""} onchange="run(()=>toggleScheduleAccess('${uid}',this.checked))"><span>⏱️ Çizelge veri girişi ve düzenleme yetkisi (Uçuş &amp; Çalışma Saati)</span></label>`
+        : (u.canEditSchedule ? `<div class="mu u-perm-note">⏱️ Çizelge veri girişi ve düzenleme yetkisi var</div>` : ""));
     return `<div style="border-top:1px solid var(--bd);padding:10px 0"><div style="display:flex;align-items:center;gap:10px">${avatarBox(40, S.avatarMap && S.avatarMap[u.id], u.full_name)}<div style="min-width:0;flex:1"><b>${esc(u.full_name || "(adsız)")}${self ? " (sen)" : ""}</b><div class="mu">${sf ? esc(sf.r) + " · personel kaydı bağlı" : "personel kaydı bağlı değil"}</div></div><span class="badge ${u.role === "staff" ? "ok" : "wa"}">${esc(ROLE_NAMES[u.role] || "Kullanıcı")}</span></div>
 ${flPermRow}
+${schedPermRow}
 ${self || (u.role === "admin" && !isAdmin()) ? "" : `<div class="row" style="margin-top:8px;gap:8px"><select style="margin:0" onchange="run(()=>setRole('${uid}',this.value))">${assignableRoles.map(k => `<option value="${esc(k)}"${k === u.role ? " selected" : ""}>${esc(ROLE_NAMES[k])}</option>`).join("")}</select><button class="x" onclick="run(()=>removeU('${uid}'))">Erişimi kaldır</button></div>`}</div>`;
   }).join("");
-  return `<div class="card"><b>👥 Kullanıcılar (${(S.profiles || []).length})</b><div class="mu" style="margin:6px 0">Şirketine giriş yapabilen hesaplar. Rol atayabilir, tüm pilotların uçuş kayıtlarını görme/izleme yetkisi verebilir ya da erişimi kaldırabilirsin.</div>${rows || '<p class="mu">Kullanıcı yok.</p>'}</div>`;
+  return `<div class="card"><b>👥 Kullanıcılar (${(S.profiles || []).length})</b><div class="mu" style="margin:6px 0">Şirketine giriş yapabilen hesaplar. Rol atayabilir, tüm pilotların uçuş kayıtlarını görme yetkisi ile çizelge veri girişi yetkisi verebilir ya da erişimi kaldırabilirsin.</div>${rows || '<p class="mu">Kullanıcı yok.</p>'}</div>`;
 }
 async function toggleFlightAccess(id, allowed) {
   if (!requireOnline() || !isAdmin()) return;
@@ -2598,6 +2951,14 @@ async function toggleFlightAccess(id, allowed) {
   render();
   toast(allowed ? `${u.full_name || "Kullanıcı"} tüm pilot uçuş kayıtlarını görebilir ve izleyebilir.` : `${u.full_name || "Kullanıcı"} yalnızca kendi uçuş kayıtlarını görebilir.`);
 }
+async function toggleScheduleAccess(id, allowed) {
+  if (!requireOnline() || !isAdmin()) return;
+  const u = S.profiles.find(x => x.id === id); if (!u) return;
+  await AVDB.setScheduleAccess(id, !!allowed);
+  u.canEditSchedule = !!allowed;
+  render();
+  toast(allowed ? `${u.full_name || "Kullanıcı"} artık çizelge veri girişi ve düzenleme yapabilir.` : `${u.full_name || "Kullanıcı"} için çizelge düzenleme yetkisi kaldırıldı.`);
+}
 async function setRole(id, role) {
   if (!requireOnline() || !canManageUsers()) return;
   if (role === "camo_admin" || (role === "admin" && !isAdmin())) return;
@@ -2606,7 +2967,10 @@ async function setRole(id, role) {
   if (!(await appConfirm((u.full_name || "Bu kullanıcı") + " için rol \"" + ROLE_NAMES[role] + "\" yapılsın mı?", { title: "Rolü Değiştir", confirmLabel: "Evet, Değiştir", danger: false }))) { render(); return; }
   await AVDB.setUserRole(id, role);
   u.role = role;
-  if (role === "admin") u.canViewAllFlights = true;
+  if (role === "admin") {
+    u.canViewAllFlights = true;
+    u.canEditSchedule = true;
+  }
   render(); toast("Rol güncellendi");
 }
 async function removeU(id) {
@@ -2707,24 +3071,76 @@ async function toggleSlotNotif() {
   else await SLOT.on();
   render();
 }
-function migrationCard() {
-  return `<details class="card"><summary><b>🔄 Supabase → Firebase Veri Aktarımı (Yönetici)</b></summary>
-<div class="mu" style="margin:8px 0">Eski Supabase veritabanından dışa aktardığınız JSON yedeğini (<code>staff</code>, <code>balloons</code>, <code>maintenance_logs</code>, <code>duty_logs</code>, <code>trainings</code>) doğrudan bu şirkete aktarabilirsiniz. Ayrıntılı dışa aktarma sorgusu <b>SUPABASE_TO_FIREBASE_MIGRATION.md</b> dosyasındadır.</div>
-<input id="sb-imp" type="file" accept=".json,application/json">
-<button onclick="run(importSupabaseJson)">📥 JSON Yedeğini Firebase'e Aktar</button></details>`;
+function backupRestoreCard() {
+  return `<div class="card"><b>💾 Yedekleme ve Geri Yükleme</b>
+<div class="mu" style="margin:6px 0 10px">Şirketinizin tüm operasyon verilerini (personel, şirket ve personel evrakları, balonlar, balon evrakları, bakım kayıtları, uçuş ve çalışma çizelgeleri, eğitimler, online sınavlar, şirket duyuruları, logo ve KML) tek JSON dosyası olarak yedekleyebilirsiniz.</div>
+<button type="button" onclick="run(exportCompanyBackupJson)">⬇️ Tüm Verileri Yedekle (JSON İndir)</button>
+<div style="border-top:1px solid var(--bd);margin:14px 0 10px;padding-top:10px">
+  <b>📤 Yedekten Geri Yükle (Yalnızca Eksikler)</b>
+  <div class="mu" style="margin:6px 0 8px">AviaDoX tam yedeği veya eski Supabase JSON yedeği yükleyebilirsiniz. Mevcut kayıtlara dokunulmaz, yalnızca eksik olan yeni kayıtlar eklenir.</div>
+  <input id="bk-imp" type="file" accept=".json,application/json">
+  <button type="button" class="sec" onclick="run(restoreCompanyBackupJson)">📥 Yedekten Eksik Kayıtları Yükle</button>
+</div></div>`;
 }
-async function importSupabaseJson() {
+async function downloadJsonFile(filename, jsonString) {
+  const cap = window.Capacitor;
+  const isNative = !!(cap && cap.isNativePlatform && cap.isNativePlatform());
+  if (isNative && cap.Plugins && cap.Plugins.Filesystem) {
+    try {
+      const fs = cap.Plugins.Filesystem;
+      const res = await fs.writeFile({
+        path: filename,
+        data: jsonString,
+        directory: "CACHE",
+        encoding: "utf8",
+      });
+      if (cap.Plugins.Share && typeof cap.Plugins.Share.share === "function") {
+        await cap.Plugins.Share.share({
+          title: filename,
+          url: res.uri,
+          dialogTitle: "Yedeği Kaydet veya Paylaş",
+        });
+        return;
+      }
+    } catch (_) {}
+  }
+  const blob = new Blob([jsonString], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+async function exportCompanyBackupJson() {
   if (!requireOnline() || !isAdmin()) return;
-  const f = fileOf("sb-imp");
-  if (!f) return toast("Lütfen Supabase JSON yedek dosyasını seçin.", true);
+  const data = await AVDB.exportCompanyBackup(S.co);
+  const safeCo = String((S.company && S.company.name) || "Sirket").replace(/[^A-Za-z0-9ÇĞİÖŞÜçğıöşü_-]+/g, "_").slice(0, 40) || "Sirket";
+  const fileName = `AviaDoX-Yedek-${safeCo}-${fd(new Date())}.json`;
+  await downloadJsonFile(fileName, JSON.stringify(data, null, 2));
+  toast(`Yedek hazırlandı: ${fileName}`);
+}
+async function restoreCompanyBackupJson() {
+  if (!requireOnline() || !isAdmin()) return;
+  const f = fileOf("bk-imp");
+  if (!f) return toast("Lütfen JSON yedek dosyasını seçin.", true);
   const txt = await f.text();
   let parsed;
   try { parsed = JSON.parse(txt); } catch (_) { return toast("Geçersiz JSON dosyası.", true); }
-  const c = await AVDB.importSupabaseBackup(S.co, S.user.id, parsed);
+  const ok = await appConfirm(
+    "Seçilen yedek dosyasındaki yalnızca eksik olan yeni kayıtlar şirketinize eklenecektir. Mevcut kayıtlarınıza dokunulmaz. Devam edilsin mi?",
+    { title: "Yedekten Geri Yükle", confirmLabel: "Evet, Eksikleri Yükle", danger: false }
+  );
+  if (!ok) return;
+  const res = await AVDB.restoreCompanyBackup(S.co, S.user.id, parsed);
+  const inp = document.getElementById("bk-imp");
+  if (inp) inp.value = "";
   await loadAll();
   S.trLoaded = false;
+  await loadLogo().catch(() => {});
   render();
-  toast(`Aktarım tamamlandı: ${c.staff} personel, ${c.balloons} balon, ${c.maintenance_logs} bakım, ${c.duty_logs} çizelge, ${c.trainings} eğitim.`);
+  toast(`Geri yükleme tamamlandı: ${res.totalAdded} yeni kayıt eklendi, ${res.totalSkipped} mevcut kayıt korundu.`);
 }
 function issueReportCard() {
   const queued = (typeof AVERR !== "undefined" && typeof AVERR.getQueueCount === "function") ? AVERR.getQueueCount() : 0;
@@ -2766,33 +3182,69 @@ async function submitIssueReport() {
     : "Sorun bildiriminiz yöneticilere iletildi ✔");
 }
 
+function akQuickLinks() {
+  const subs = akSubItems();
+  if (!subs.length) return "";
+  return `<div class="pl-quick-links">${subs.map(sub =>
+    `<button type="button" class="sec" onclick="S.tab='${sub[0]}';S.akMenuOpen=true;render()">${sub[1]} ${sub[2]}</button>`
+  ).join("")}</div>`;
+}
+
 function setView() {
-  if (S.offlineGuest) {
-    return `<div style="margin-top:14px">${I18N.controls(false)}${slotSettingsCard()}<div class="card"><b>📡 Çevrimdışı Mod</b><div class="mu" style="margin:6px 0">Şu an internet bağlantısı olmadan yalnızca yerel Flight Log (GPX) kaydı kullanıyorsunuz. İnternet bağlandığında hesabınızla giriş yapabilirsiniz.</div><button onclick="tryReconnect()">↻ Çevrimiçi Girişe Geç</button></div><div class="card"><b>🔒 Gizlilik</b><button class="sec" onclick="privPage(render,'pol')">Gizlilik Politikası</button><button class="sec" onclick="privPage(render,'ayd')">KVKK Aydınlatma Metni</button><button class="sec" onclick="privPage(render,'riza')">Açık Rıza Beyanı</button></div></div>`;
-  }
-  const adm = isAdmin(), um = canManageUsers();
-  const licCard = S.company && S.company.daily_slot_limit
+  const adm = isAdmin();
+  const demoCard = S.demo
+    ? `<div class="card" style="border-color:var(--pr)"><b>🚀 Tanıtım Demosu</b><div class="mu" style="margin:6px 0">Örnek Kapadokya balon işletmesi verileriyle geziniyorsunuz. Hiçbir değişiklik veritabanına yazılmaz.</div><button onclick="exitDemoMode()">Giriş Ekranına Dön</button></div>`
+    : "";
+  const licCard = !S.offlineGuest && S.company && S.company.daily_slot_limit
     ? `<div class="card"><b>🎈 Şirket Lisans &amp; Slot Bilgisi</b>
 <div class="row" style="margin-top:8px"><span class="mu">Slot Sayısı</span><b>${esc(S.company.daily_slot_limit)}</b></div>
 <div class="row" style="margin-top:6px"><span class="mu">Faturalandırma dönemi</span><b>Yıllık</b></div>
 ${adm && S.company.annual_price != null ? `<div class="row" style="margin-top:6px"><span class="mu">Yıllık lisans tutarı</span><b>${esc(fmtMoney(S.company.annual_price, S.company.currency || "TRY"))} / yıl</b></div>` : ""}
 <div class="mu" style="margin-top:8px;font-size:12px">Slot sayısı ve yıllık lisans değişiklikleri AviaDoX Platform Yöneticisi tarafından yapılır.</div></div>`
     : "";
-  const demoCard = S.demo
-    ? `<div class="card" style="border-color:var(--pr)"><b>🚀 Tanıtım Demosu</b><div class="mu" style="margin:6px 0">Örnek Kapadokya balon işletmesi verileriyle geziniyorsunuz. Hiçbir değişiklik veritabanına yazılmaz.</div><button onclick="exitDemoMode()">Giriş Ekranına Dön</button></div>`
+  const logoCard = !S.offlineGuest && adm
+    ? `<div class="card"><b>🖼️ Şirket logosu</b><div class="mu" style="margin:4px 0 8px">Panelde görünür. PNG veya JPG, en fazla 2 MB.</div><input id="lg" type="file" accept="image/*"><button onclick="run(setLogo)">Logoyu yükle</button></div>`
     : "";
-  return `<div style="margin-top:14px">${demoCard}${licCard}${I18N.controls(false)}${slotSettingsCard()}<div class="card"><b>📷 Profil fotoğrafım</b><div style="display:flex;align-items:center;gap:14px;margin:10px 0">${avatarBox(84)}<div class="mu">Panelde sadece senin hesabında görünür. Kare kırpılır ve küçültülür.</div></div><input id="av" type="file" accept="image/*"><button onclick="run(setAvatar)">Fotoğrafı yükle</button>${S.avatarUrl ? '<button class="sec" onclick="run(delAvatar)">Fotoğrafı kaldır</button>' : ""}</div>
-<div class="card"><b>🔑 Parolamı değiştir</b><div style="height:8px"></div>
-<input id="pw1" type="password" placeholder="Yeni parola (en az 8 karakter)" autocomplete="new-password"><input id="pw2" type="password" placeholder="Yeni parola (tekrar)" autocomplete="new-password"><button onclick="run(changePw)">Parolayı değiştir</button></div>
-${um ? usersCard() : ""}
-${adm ? `<div class="card"><b>🖼️ Şirket logosu</b><div class="mu" style="margin:4px 0 8px">Panelde görünür. PNG veya JPG, en fazla 2 MB.</div><input id="lg" type="file" accept="image/*"><button onclick="run(setLogo)">Logoyu yükle</button></div>` : ""}
-${adm && !S.demo ? migrationCard() : ""}
-${um ? `<div class="card"><b>👤 Yeni kullanıcı ekleme</b><div class="mu" style="margin-top:6px">Çalışanlar giriş ekranında "Mevcut şirkete katıl" bölümünden şirketi seçerek başvurur. Personel sekmesindeki Katılım istekleri bölümünden onaylarsın.</div></div>` : ""}
-${issueReportCard()}
-${!S.demo ? `<div class="card"><b>📡 Çevrimdışı Giriş ve GPX Senkronu</b><div class="mu" style="margin:6px 0">${hasOfflineCredential(S.user.id) ? "Bu cihazda çevrimdışı kullanıcı adı/parola doğrulaması aktif (parola düz metin olarak saklanmaz, güvenli özet kullanılır). İnternet gelince bekleyen GPX uçuş kayıtları otomatik sunucuya yüklenir." : "Çevrimdışı giriş için bu cihazda internet varken bir kez kullanıcı adı ve parolanızla giriş yapmanız yeterlidir."}</div><button class="sec" onclick="run(()=>syncOfflineFlightsNow(true))">🔄 Bekleyen GPX Kayıtlarını Senkronize Et</button>${hasOfflineCredential(S.user.id) ? '<button class="x" onclick="clearDeviceOfflineData()">🧹 Bu Cihazdan Çevrimdışı Girişi Sil</button>' : ""}</div>` : ""}
-<div class="card"><b>🔒 Gizlilik</b><div class="mu" style="margin:6px 0">Hangi verileri neden işlediğimizi ve haklarını okuyabilirsin.</div><button class="sec" onclick="privPage(render,'pol')">Gizlilik Politikası</button><button class="sec" onclick="privPage(render,'ayd')">KVKK Aydınlatma Metni</button><button class="sec" onclick="privPage(render,'riza')">Açık Rıza Beyanı</button></div>
-${!S.demo ? `<div class="card"><b>🗑 Hesabımı sil</b><div class="mu" style="margin:6px 0">Giriş hesabın, profilin, fotoğrafın ve uçuş kayıtların kalıcı olarak silinir. Geri alınamaz. Personel kaydın ve evraklar işletmeye aittir, yöneticin siler. Şirketin tek yöneticisiysen önce başka birini yönetici yap.</div><input id="dx" placeholder="Onay için SİL yaz" autocapitalize="characters"><button class="x" onclick="run(deleteAccount)">Hesabımı kalıcı olarak sil</button></div>` : ""}
-<div class="card"><b>ℹ️ Hesap</b><div class="mu" style="margin-top:6px">${esc(S.user.email)}<br>${esc(S.company.name)} · ${esc(ROLE_NAMES[myRole()] || "Kullanıcı")}<br>Altyapı: ${S.demo ? "AviaDoX Tanıtım Demosu (Bellek İçi)" : "Google Firebase"}</div></div></div>`;
+  const backupCard = !S.offlineGuest && adm && !S.demo ? backupRestoreCard() : "";
+  const privacyCard = `<div class="card"><b>🔒 Gizlilik</b><div class="mu" style="margin:6px 0">Hangi verileri neden işlediğimizi ve haklarını okuyabilirsin.</div><button class="sec" onclick="privPage(render,'pol')">Gizlilik Politikası</button><button class="sec" onclick="privPage(render,'ayd')">KVKK Aydınlatma Metni</button><button class="sec" onclick="privPage(render,'riza')">Açık Rıza Beyanı</button></div>`;
+  return `<div style="margin-top:14px">${demoCard}${akQuickLinks()}${licCard}${logoCard}${I18N.controls(false)}${backupCard}${privacyCard}</div>`;
+}
+
+function setUsersView() {
+  if (!canManageUsers()) return setView();
+  const addInfo = `<div class="card"><b>👤 Yeni kullanıcı ekleme</b><div class="mu" style="margin-top:6px">Çalışanlar giriş ekranında "Mevcut şirkete katıl" bölümünden şirketi seçerek başvurur. Personel sekmesindeki Katılım istekleri bölümünden onaylarsın.</div></div>`;
+  return `<div style="margin-top:14px">${addInfo}${usersCard()}</div>`;
+}
+
+function setProfileView() {
+  if (S.offlineGuest) return setView();
+  const photoCard = `<div class="card"><b>📷 Profil fotoğrafım</b><div style="display:flex;align-items:center;gap:14px;margin:10px 0">${avatarBox(84)}<div class="mu">Panelde sadece senin hesabında görünür. Kare kırpılır ve küçültülür.</div></div><input id="av" type="file" accept="image/*"><button onclick="run(setAvatar)">Fotoğrafı yükle</button>${S.avatarUrl ? '<button class="sec" onclick="run(delAvatar)">Fotoğrafı kaldır</button>' : ""}</div>`;
+  const pwCard = `<div class="card"><b>🔑 Parolamı değiştir</b><div style="height:8px"></div>
+<input id="pw1" type="password" placeholder="Yeni parola (en az 8 karakter)" autocomplete="new-password"><input id="pw2" type="password" placeholder="Yeni parola (tekrar)" autocomplete="new-password"><button onclick="run(changePw)">Parolayı değiştir</button></div>`;
+  const accCard = `<div class="card"><b>ℹ️ Hesap</b><div class="mu" style="margin-top:6px">${esc(S.user.email)}<br>${esc(S.company.name)} · ${esc(ROLE_NAMES[myRole()] || "Kullanıcı")}<br>Altyapı: ${S.demo ? "AviaDoX Tanıtım Demosu (Bellek İçi)" : "Google Firebase"}</div></div>`;
+  const delCard = !S.demo
+    ? `<div class="card"><b>🗑 Hesabımı sil</b><div class="mu" style="margin:6px 0">Giriş hesabın, profilin, fotoğrafın ve uçuş kayıtların kalıcı olarak silinir. Geri alınamaz. Personel kaydın ve evraklar işletmeye aittir, yöneticin siler. Şirketin tek yöneticisiysen önce başka birini yönetici yap.</div><input id="dx" placeholder="Onay için SİL yaz" autocapitalize="characters"><button class="x" onclick="run(deleteAccount)">Hesabımı kalıcı olarak sil</button></div>`
+    : "";
+  return `<div style="margin-top:14px">${photoCard}${pwCard}${accCard}${delCard}</div>`;
+}
+
+function setSlotView() {
+  return `<div style="margin-top:14px">${slotSettingsCard()}</div>`;
+}
+
+function setFlightLogView() {
+  if (S.offlineGuest) {
+    return `<div style="margin-top:14px"><div class="card"><b>📡 Çevrimdışı Mod</b><div class="mu" style="margin:6px 0">Şu an internet bağlantısı olmadan yalnızca yerel Flight Log (GPX) kaydı kullanıyorsunuz. İnternet bağlandığında hesabınızla giriş yapabilirsiniz.</div><button onclick="tryReconnect()">↻ Çevrimiçi Girişe Geç</button></div></div>`;
+  }
+  if (S.demo) {
+    return `<div style="margin-top:14px"><div class="card"><b>📡 Çevrimdışı Giriş ve GPX Senkronu</b><div class="mu" style="margin:6px 0">Tanıtım demosunda çevrimdışı oturum ve GPX bulut senkronizasyonu devre dışıdır.</div></div></div>`;
+  }
+  return `<div style="margin-top:14px"><div class="card"><b>📡 Çevrimdışı Giriş ve GPX Senkronu</b><div class="mu" style="margin:6px 0">${hasOfflineCredential(S.user.id) ? "Bu cihazda çevrimdışı kullanıcı adı/parola doğrulaması aktif (parola düz metin olarak saklanmaz, güvenli özet kullanılır). İnternet gelince bekleyen GPX uçuş kayıtları otomatik sunucuya yüklenir." : "Çevrimdışı giriş için bu cihazda internet varken bir kez kullanıcı adı ve parolanızla giriş yapmanız yeterlidir."}</div><button class="sec" onclick="run(()=>syncOfflineFlightsNow(true))">🔄 Bekleyen GPX Kayıtlarını Senkronize Et</button>${hasOfflineCredential(S.user.id) ? '<button class="x" onclick="clearDeviceOfflineData()">🧹 Bu Cihazdan Çevrimdışı Girişi Sil</button>' : ""}</div></div>`;
+}
+
+function setIssueView() {
+  if (S.offlineGuest) return setView();
+  return `<div style="margin-top:14px">${issueReportCard()}</div>`;
 }
 
 /* ---------- işlemler ---------- */
@@ -2968,9 +3420,9 @@ async function doneY(id) {
 }
 
 const SHIFTS = ["02.00-06.00", "03.00-07.00", "04.00-08.00", "05.00-09.00", "06.00-10.00"];
-function shiftPick(v) { if (!v) return; const [a, b] = v.split("-").map(x => parseFloat(x)); const w = document.getElementById("pw"); if (w) w.value = b - a; }
+function shiftPick(v, targetId) { if (!v) return; const [a, b] = v.split("-").map(x => parseFloat(x)); const w = document.getElementById(targetId || "ww") || document.getElementById("pw"); if (w) w.value = b - a; }
 const isCo = sid => { const x = S.people.find(p => p.id === sid); return !!x && (x.r === "Gözlemci Pilot" || x.r === "Co-Pilot"); };
-function coSync() { const f = document.getElementById("pf"); if (!f) return; const co = isCo(val("pp")) && val("ps") === "u"; f.style.display = co ? "none" : ""; if (co) f.value = 1; }
+function coSync() { const f = document.getElementById("pf"); if (!f) return; const stVal = val("ps"); const co = isCo(val("pp")) && stVal === "u"; f.style.display = (co || stVal !== "u") ? "none" : ""; if (co) f.value = 1; }
 async function setStaffTitle() {
   if (!requireOnline()) return;
   const id = val("rp"), r = val("rr"), x = S.people.find(p => p.id === id);
@@ -2982,10 +3434,10 @@ async function setStaffTitle() {
   render(); toast("Unvan güncellendi");
 }
 async function moveP(id, dir) {
-  if (!requireOnline() || !canEditCo()) return;
-  const cur = S.month, ids = [...new Set(S.logs.filter(l => l.d && l.d.slice(0, 7) === cur).map(l => l.sid).concat(S.people.filter(x => x.r === "Pilot" || x.r === "Gözlemci Pilot" || x.r === "Co-Pilot").map(x => x.id)))];
-  const o = id2 => { const x = S.allStaff.find(p => p.id === id2); return x ? x.o : 99999; };
-  ids.sort((a, b) => o(a) - o(b)); const i = ids.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
+  if (!requireOnline() || !canEditSched()) return;
+  const cur = S.month;
+  const { sids: ids } = plPilotsAndSids(S.logs.filter(l => l.d && l.d.slice(0, 7) === cur));
+  const i = ids.indexOf(id), j = i + dir; if (i < 0 || j < 0 || j >= ids.length) return;
   [ids[i], ids[j]] = [ids[j], ids[i]];
   for (let k = 0; k < ids.length; k++) { const x = S.allStaff.find(p => p.id === ids[k]); if (x && x.o !== k + 1) { await AVDB.updateStaff(ids[k], { sort_order: k + 1 }); x.o = k + 1; } }
   saveOfflineSnapshot();
@@ -3013,48 +3465,130 @@ async function bulkMark() {
   S.month = a.slice(0, 7);
   saveOfflineSnapshot();
   render();
+  toast("Toplu işaretleme tamamlandı ✔");
 }
-function cellEdit(sid, day) {
+function cellEdit(sid, day, mode) {
   if (!canEditSched() || !requireOnline()) return;
+  const F = mode !== "w";
   const d = S.month + "-" + String(day).padStart(2, "0"), ex = S.logs.filter(l => l.sid === sid && l.d === d), e = ex[0] || {}, co = isCo(sid);
   const old = document.getElementById("cem"); if (old) old.remove();
   const m = document.createElement("div"); m.id = "cem"; m.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99;display:flex;align-items:center;justify-content:center;padding:16px";
-  m.innerHTML = `<div class="card" style="max-width:380px;width:100%;max-height:90vh;overflow:auto"><b>${esc(nm(sid))} · ${esc(d)}</b><div style="height:8px"></div><select id="ce_s">${Object.keys(ST).map(k => `<option value="${k}" ${k === (e.s || "u") ? "selected" : ""}>${ST[k][0]} ${ST[k][1]}</option>`).join("")}</select><select id="ce_sh"><option value="">Giriş-çıkış saati (seçiniz)</option>${SHIFTS.map(x => `<option value="${esc(x)}" ${x === e.sh ? "selected" : ""}>${esc(x.replace("-", " - "))}</option>`).join("")}</select><input id="ce_w" type="number" min="0" step="any" placeholder="Çalışma süresi (SS.DD, örn. 00.55)" value="${e.w || ""}">${co ? "" : `<input id="ce_f" type="number" min="0" step="any" placeholder="Uçuş süresi (SS.DD, örn. 00.55)" value="${e.f || ""}">`}<button id="ce_ok">Kaydet</button>${ex.length ? '<button class="x" id="ce_del">Sil</button>' : ""}<button class="sec" id="ce_no">Vazgeç</button></div>`;
+  const fieldsHtml = F
+    ? `<select id="ce_s">${Object.keys(ST).map(k => `<option value="${k}" ${k === (e.s || "u") ? "selected" : ""}>${ST[k][0]} ${ST[k][1]}</option>`).join("")}</select>${co ? '<div class="mu" style="margin:6px 0">Gözlemci Pilot uçtuğunda otomatik 1 gün olarak kaydedilir.</div>' : `<input id="ce_f" type="number" min="0" step="any" placeholder="Uçuş süresi (SS.DD, örn. 01.05)" value="${e.f || ""}">`}`
+    : `<select id="ce_s">${Object.keys(ST).map(k => `<option value="${k}" ${k === (e.s || "u") ? "selected" : ""}>${ST[k][0]} ${ST[k][1]}</option>`).join("")}</select><select id="ce_sh"><option value="">Giriş-çıkış saati (seçiniz)</option>${SHIFTS.map(x => `<option value="${esc(x)}" ${x === e.sh ? "selected" : ""}>${esc(x.replace("-", " - "))}</option>`).join("")}</select><input id="ce_w" type="number" min="0" step="any" placeholder="Çalışma süresi (SS.DD, örn. 04.00)" value="${e.w || ""}">`;
+  m.innerHTML = `<div class="card" style="max-width:380px;width:100%;max-height:90vh;overflow:auto"><b>${F ? "✈️ Uçuş" : "🕓 Çalışma"} · ${esc(nm(sid))} · ${esc(d)}</b><div style="height:8px"></div>${fieldsHtml}<button id="ce_ok">Kaydet</button>${ex.length ? '<button class="x" id="ce_del">Sil</button>' : ""}<button class="sec" id="ce_no">Vazgeç</button></div>`;
   document.body.appendChild(m);
-  const shEl = document.getElementById("ce_sh"); shEl.onchange = () => { if (!shEl.value) return; const [a, b] = shEl.value.split("-").map(parseFloat); document.getElementById("ce_w").value = b - a; };
+  const shEl = document.getElementById("ce_sh");
+  if (shEl) shEl.onchange = () => { if (!shEl.value) return; const [a, b] = shEl.value.split("-").map(parseFloat); const wEl = document.getElementById("ce_w"); if (wEl) wEl.value = b - a; };
   document.getElementById("ce_no").onclick = () => m.remove();
-  const dl = document.getElementById("ce_del"); if (dl) dl.onclick = () => run(async () => { if (!(await appConfirm("Bu güne ait kayıt silinsin mi?", { title: "Kaydı Sil", confirmLabel: "Evet, Sil" }))) return; await clearDay(sid, d); saveOfflineSnapshot(); m.remove(); render(); });
+  const dl = document.getElementById("ce_del");
+  if (dl) dl.onclick = () => run(async () => {
+    if (!(await appConfirm("Bu güne ait kayıt silinsin mi?", { title: "Kaydı Sil", confirmLabel: "Evet, Sil" }))) return;
+    if (F && (e.w > 0 || e.sh)) {
+      await clearDay(sid, d);
+      await insLog(d, sid, e.s === "u" ? "c" : e.s, e.w, 0, e.sh || "");
+    } else if (!F && e.f > 0) {
+      await clearDay(sid, d);
+      await insLog(d, sid, e.s || "u", 0, e.f, "");
+    } else {
+      await clearDay(sid, d);
+    }
+    saveOfflineSnapshot(); m.remove(); render();
+  });
   document.getElementById("ce_ok").onclick = () => run(async () => {
-    const s = val("ce_s"), off = s === "i" || s === "n", w = off ? 0 : (parseFloat(val("ce_w")) || 0), f = s === "u" ? (co ? 1 : (parseFloat(val("ce_f")) || 0)) : 0, sh = off ? "" : val("ce_sh");
-    if (s === "u" && !(f > 0)) return toast("Uçuş saatini girin.", true);
-    if (badHM(w) || badHM(f)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
+    const s = val("ce_s"), off = s === "i" || s === "n";
+    let w = off ? 0 : (Number(e.w) || 0);
+    let f = s === "u" ? (Number(e.f) || 0) : 0;
+    let sh = off ? "" : (e.sh || "");
+    if (F) {
+      f = s === "u" ? (co ? 1 : (parseFloat(val("ce_f")) || 0)) : 0;
+      if (s === "u" && !(f > 0)) return toast("Uçuş saatini girin.", true);
+      if (badHM(f)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
+      if (!co && w > 0 && toMin(f) > toMin(w)) return toast("Uçuş saati çalışma saatinden büyük olamaz.", true);
+    } else {
+      w = off ? 0 : (parseFloat(val("ce_w")) || 0);
+      sh = off ? "" : val("ce_sh");
+      if (!off && !(w > 0)) return toast("Çalışma saatini girin.", true);
+      if (badHM(w)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
+      if (!co && f > 0 && w > 0 && toMin(f) > toMin(w)) return toast("Çalışma saati kayıtlı uçuş saatinden küçük olamaz.", true);
+    }
     await clearDay(sid, d); await insLog(d, sid, s, w, f, sh); saveOfflineSnapshot(); m.remove(); render();
   });
 }
-async function addL() {
+async function addFlightL() {
   if (!requireOnline() || !canEditSched()) return;
-  const d = val("pd"), sid = val("pp"), s = val("ps"), sh = (s === "i" || s === "n") ? "" : val("psh");
-  const w = (s === "i" || s === "n") ? 0 : (parseFloat(val("pw")) || 0), f = s === "u" ? (isCo(sid) ? 1 : (parseFloat(val("pf")) || 0)) : 0;
+  const d = val("pd"), sid = val("pp"), s = val("ps");
+  const co = isCo(sid);
+  const f = s === "u" ? (co ? 1 : (parseFloat(val("pf")) || 0)) : 0;
   if (!sid) return toast("Önce pilot ekleyin.", true);
   if (!d || (s === "u" && !(f > 0))) return toast("Tarih ve uçuş saatini girin.", true);
-  if (badHM(w) || badHM(f)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
-  if (!isCo(sid) && toMin(f) > toMin(w)) return toast("Uçuş saati çalışma saatinden büyük olamaz.", true);
+  if (badHM(f)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
+  const existing = S.logs.find(l => l.sid === sid && l.d === d);
+  const off = s === "i" || s === "n";
+  const w = off ? 0 : (existing ? Number(existing.w) || 0 : 0);
+  const sh = off ? "" : (existing ? (existing.sh || "") : "");
+  if (!co && w > 0 && toMin(f) > toMin(w)) return toast("Uçuş saati mevcut çalışma saatinden büyük olamaz.", true);
   if (s === "u" || s === "c") {
     const n = wc(sid, mon(d), d), p = nm(sid);
     if (n > 6 && !(await appConfirm(p + " bu hafta " + n + ". gününe girecek. Haftalık 6 gün limiti aşılıyor, yine de kaydedilsin mi?", { title: "Haftalık Limit Uyarısı", confirmLabel: "Yine de Kaydet" }))) return;
     if (n === 5) toast("Uyarı: " + p + " bu hafta 5. gününe ulaştı. 1 gün hakkı kaldı.", true);
   }
-  const data = await AVDB.addDutyLog({ company_id: S.co, staff_id: sid, log_date: d, status: STATUS_TO_DB[s], duty_hours: w, flight_hours: f, shift: sh || "" });
-  S.logs.push({ id: data.id, d, sid, w, f, s, sh }); S.month = d.slice(0, 7);
+  if (existing) await clearDay(sid, d);
+  await insLog(d, sid, s, w, f, sh);
+  S.month = d.slice(0, 7);
   saveOfflineSnapshot();
   render();
+  toast("Uçuş kaydı eklendi ✔");
 }
-async function delL(id) {
-  if (!requireOnline() || !canEditSched() || !(await appConfirm("Bu kayıt silinsin mi?", { title: "Kaydı Sil", confirmLabel: "Evet, Sil" }))) return;
-  await AVDB.deleteDutyLogs([id]);
-  S.logs = S.logs.filter(x => x.id !== id);
+async function addWorkL() {
+  if (!requireOnline() || !canEditSched()) return;
+  const d = val("wd"), sid = val("wp"), s = val("ws");
+  const off = s === "i" || s === "n";
+  const sh = off ? "" : val("wsh");
+  const w = off ? 0 : (parseFloat(val("ww")) || 0);
+  if (!sid) return toast("Önce pilot ekleyin.", true);
+  if (!d) return toast("Tarih seçin.", true);
+  if (!off && !(w > 0)) return toast("Çalışma saatini girin.", true);
+  if (badHM(w)) return toast("Dakika kısmı 59'u geçemez (örn. 00.55 = 55 dakika).", true);
+  const existing = S.logs.find(l => l.sid === sid && l.d === d);
+  const f = s === "u" && existing ? Number(existing.f) || 0 : 0;
+  if (!isCo(sid) && f > 0 && w > 0 && toMin(f) > toMin(w)) return toast("Çalışma saati kayıtlı uçuş saatinden küçük olamaz.", true);
+  if (existing) await clearDay(sid, d);
+  await insLog(d, sid, s, w, f, sh);
+  S.month = d.slice(0, 7);
   saveOfflineSnapshot();
   render();
+  toast("Çalışma kaydı eklendi ✔");
+}
+async function delFlightL(id) {
+  if (!requireOnline() || !canEditSched()) return;
+  const l = S.logs.find(x => x.id === id);
+  if (!l || !(await appConfirm("Bu uçuş kaydı silinsin mi?", { title: "Uçuş Kaydını Sil", confirmLabel: "Evet, Sil" }))) return;
+  if (l.w > 0 || l.sh) {
+    await clearDay(l.sid, l.d);
+    await insLog(l.d, l.sid, l.s === "u" ? "c" : l.s, l.w, 0, l.sh || "");
+  } else {
+    await AVDB.deleteDutyLogs([id]);
+    S.logs = S.logs.filter(x => x.id !== id);
+  }
+  saveOfflineSnapshot();
+  render();
+  toast("Uçuş kaydı silindi");
+}
+async function delWorkL(id) {
+  if (!requireOnline() || !canEditSched()) return;
+  const l = S.logs.find(x => x.id === id);
+  if (!l || !(await appConfirm("Bu çalışma saati kaydı silinsin mi?", { title: "Çalışma Kaydını Sil", confirmLabel: "Evet, Sil" }))) return;
+  if (l.f > 0) {
+    await clearDay(l.sid, l.d);
+    await insLog(l.d, l.sid, l.s || "u", 0, l.f, "");
+  } else {
+    await AVDB.deleteDutyLogs([id]);
+    S.logs = S.logs.filter(x => x.id !== id);
+  }
+  saveOfflineSnapshot();
+  render();
+  toast("Çalışma kaydı silindi");
 }
 async function changePw() {
   if (!requireOnline()) return;

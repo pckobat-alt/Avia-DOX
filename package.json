@@ -7,7 +7,7 @@
     "dev": "node server.mjs",
     "start": "node server.mjs",
     "build": "npm run prepare:web",
-    "lint": "node -e \"const fs=require('fs'),cp=require('child_process');for(const f of fs.readdirSync('www'))if(f.endsWith('.js'))cp.execFileSync(process.execPath,['--check','www/'+f]);console.log('www JS syntax OK');\" && npx eslint firestore.rules",
+    "lint": "node -e \"const fs=require('fs'),p=require('path'),cp=require('child_process');const walk=d=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const fp=p.join(d,e.name);if(e.isDirectory()&&e.name!=='vendor')walk(fp);else if(e.isFile()&&e.name.endsWith('.js'))cp.execFileSync(process.execPath,['--check',fp]);}};walk('www');console.log('www JS syntax OK');\" && npx eslint firestore.rules",
     "prepare:web": "node scripts/build-vendors.mjs",
     "cap:sync": "npm run prepare:web && npx cap sync",
     "cap:android": "npm run prepare:web && npx cap sync android && npx cap open android",

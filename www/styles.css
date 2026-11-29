@@ -397,3 +397,92 @@ button:disabled{opacity:.6;cursor:wait}
   .em-filter-row{grid-template-columns:minmax(0,1fr) 170px 150px}
 }
 
+/* Açılır Üst Menü Satırı (Çizelge: ana sayfa + alt menü aç/kapa) */
+.nav-parent-row{display:flex;align-items:stretch;gap:4px}
+.nav-parent-row .nav-parent-main{flex:1;display:flex;align-items:center;gap:8px;justify-content:flex-start;min-height:44px}
+.nav-parent-row .nav-parent-caret{width:40px;min-width:40px;min-height:44px;padding:0;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.pl-quick-links{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.pl-quick-links button{width:auto;min-height:44px;margin:0;padding:9px 14px;font-size:13.5px;white-space:nowrap}
+
+/* Panel Yan Yana Profil & Şirket Kartları (Mobilde ekran dışına taşmaz) */
+.panel-hero-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:stretch;margin-top:14px}
+.panel-hero-row .card{margin:0;min-width:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:14px 10px}
+.panel-prof-card .panel-avatar-wrap{margin-bottom:8px;display:flex;align-items:center;justify-content:center}
+.panel-prof-card .panel-avatar-wrap img,.panel-prof-card .panel-avatar-wrap > div{width:64px !important;height:64px !important;font-size:23px !important}
+.panel-co-card .panel-logo-wrap{margin-bottom:8px;display:flex;align-items:center;justify-content:center;min-height:64px}
+.panel-co-card .panel-logo-wrap img{width:64px;height:64px;border-radius:50%;object-fit:cover;display:block}
+.panel-co-card .panel-logo-wrap svg{width:54px;height:64px;display:block}
+.panel-hero-name{font-size:15px;font-weight:700;line-height:1.25;color:var(--tx);max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+.panel-hero-sub{font-size:12.5px;color:var(--mu);margin-top:3px;line-height:1.3;max-width:100%;overflow-wrap:anywhere;word-break:break-word}
+.panel-co-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:7px;max-width:100%}
+.panel-co-chips .lic-chip{font-size:11px;padding:3px 7px;line-height:1.2;max-width:100%;overflow-wrap:anywhere}
+@media (max-width:520px){
+  .panel-hero-row{gap:8px}
+  .panel-hero-row .card{padding:11px 8px}
+  .panel-prof-card .panel-avatar-wrap img,.panel-prof-card .panel-avatar-wrap > div{width:52px !important;height:52px !important;font-size:19px !important}
+  .panel-co-card .panel-logo-wrap{min-height:52px}
+  .panel-co-card .panel-logo-wrap img{width:52px;height:52px}
+  .panel-co-card .panel-logo-wrap svg{width:44px;height:52px}
+  .panel-hero-name{font-size:13.5px}
+  .panel-hero-sub{font-size:11.5px}
+  .panel-co-chips .lic-chip{font-size:10.5px;padding:2px 6px}
+}
+
+/* Panel En Üst Mat Bordo-Kırmızı Duyuru Kartları (Göz yormayan ton + Okudum, kapat) */
+.ann-stack{display:flex;flex-direction:column;gap:10px;margin:14px 0 0}
+.ann-card{background:#9b2c2c;color:#faf5f5;border:1px solid #7f2323;border-radius:14px;padding:14px 16px;box-shadow:0 2px 8px rgba(95,28,28,.16)}
+:root[data-theme="dark"] .ann-card{background:#7c2424;color:#f5efef;border-color:rgba(248,180,180,.28);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+.ann-meta{font-size:12px;color:rgba(250,245,245,.82);font-weight:600;line-height:1.4;font-variant-numeric:tabular-nums;margin-bottom:5px}
+.ann-title{margin:0 0 6px;font-size:16px;font-weight:700;color:#faf5f5;line-height:1.3;word-break:break-word}
+.ann-body{font-size:14px;color:#faf5f5;line-height:1.55;white-space:pre-wrap;word-break:break-word}
+.ann-exp{margin-top:8px;font-size:12px;color:rgba(250,245,245,.8);font-variant-numeric:tabular-nums}
+.ann-img-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:12px}
+.ann-img-thumb{display:flex;flex-direction:column;padding:0;margin:0;width:100%;border:1px solid rgba(250,245,245,.32);border-radius:10px;overflow:hidden;background:rgba(0,0,0,.18);color:#faf5f5;cursor:pointer;text-align:left;transition:transform .15s ease,border-color .15s ease}
+.ann-img-thumb:hover{transform:translateY(-1px);border-color:#faf5f5}
+.ann-img-thumb img{width:100%;height:96px;object-fit:cover;display:block;background:rgba(255,255,255,.1);opacity:.25;transition:opacity .2s ease}
+.ann-img-thumb img.is-ready{opacity:1}
+.ann-img-cap{padding:5px 7px;font-size:11.5px;color:#faf5f5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.ann-files{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.ann-file-btn{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:42px;margin:0;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.13);border:1px solid rgba(250,245,245,.38);color:#faf5f5;font-size:13px;font-weight:600;text-align:left;transition:background .15s ease}
+.ann-file-btn:hover{background:rgba(255,255,255,.22)}
+.ann-file-act{font-size:12.5px;font-weight:700;white-space:nowrap;flex-shrink:0;text-decoration:underline}
+.ann-foot{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid rgba(250,245,245,.2)}
+.ann-dismiss-btn{width:auto;min-height:44px;margin:0;padding:8px 14px;border-radius:10px;background:rgba(255,255,255,.16);border:1px solid rgba(250,245,245,.45);color:#faf5f5;font-size:13.5px;font-weight:700;white-space:nowrap;cursor:pointer;transition:background .15s ease}
+.ann-dismiss-btn:hover{background:rgba(255,255,255,.26)}
+.ann-dismiss-btn:active{transform:scale(.98)}
+
+/* Tam Ekran Görsel Önizleme Lightbox */
+.ann-lightbox{position:fixed;inset:0;z-index:120;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:16px}
+.ann-lb-inner{width:100%;max-width:860px;max-height:92vh;background:var(--card);border:1px solid var(--bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.ann-lb-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-bottom:1px solid var(--bd)}
+.ann-lb-name{font-size:14px;font-weight:700;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ann-lb-acts{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.ann-lb-acts button{width:auto;min-height:38px;margin:0;padding:6px 12px;font-size:13px;white-space:nowrap}
+.ann-lb-body{flex:1;min-height:220px;overflow:auto;display:flex;align-items:center;justify-content:center;padding:14px;background:var(--bg)}
+.ann-lb-body img{max-width:100%;max-height:74vh;border-radius:8px;object-fit:contain;display:block}
+.ann-lb-ld{color:var(--mu);font-size:14px;padding:24px}
+
+/* Duyuru Oluşturma & Yönetim Listesi (Platform & Şirket) */
+.ann-co-picker{background:var(--bg);border:1px solid var(--bd);border-radius:10px;padding:10px;margin-bottom:10px}
+.ann-co-picker-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.ann-co-picker-head input{flex:1;min-width:160px;margin-bottom:0;padding:8px 10px;font-size:13px}
+.ann-co-picker-acts{display:flex;gap:6px;flex-shrink:0}
+.ann-co-picker-acts button{width:auto;min-height:36px;margin:0;padding:6px 10px;font-size:12.5px;white-space:nowrap}
+.ann-co-checks{max-height:190px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 10px;padding:4px 2px}
+.ann-co-chk{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--tx);padding:4px 2px;cursor:pointer}
+.ann-co-chk input{width:18px;height:18px;margin:0;flex-shrink:0}
+.ann-attach-list{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px}
+.ann-attach-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--bd);font-size:13px;font-variant-numeric:tabular-nums}
+.ann-attach-item button{width:auto;min-height:34px;margin:0;padding:4px 10px;font-size:12px;flex-shrink:0}
+.ann-mgmt-list{display:flex;flex-direction:column;gap:10px}
+.ann-mgmt-row{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px 16px}
+.ann-mgmt-top{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ann-mgmt-title{font-size:15px;font-weight:700;color:var(--tx);word-break:break-word}
+.ann-mgmt-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:12px;color:var(--mu);font-variant-numeric:tabular-nums}
+.ann-mgmt-body{margin-top:8px;font-size:13.5px;color:var(--tx);line-height:1.5;white-space:pre-wrap;word-break:break-word}
+.ann-mgmt-atts{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.ann-mgmt-atts button{width:auto;min-height:36px;margin:0;padding:6px 10px;font-size:12.5px}
+.ann-mgmt-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--bd)}
+.ann-mgmt-acts button{width:auto;min-height:38px;margin:0;padding:6px 12px;font-size:13px;white-space:nowrap}
+
+

@@ -80,6 +80,22 @@ service cloud.firestore {
         && (myProfile().role == 'admin' || myProfile().canViewAllFlights == true);
     }
 
+    function canEditCompanySchedule(cid) {
+      return inCompany(cid)
+        && (myProfile().role == 'admin'
+          || ('canEditSchedule' in myProfile() && myProfile().canEditSchedule == true));
+    }
+
+    function isAnnouncementMgr(cid) {
+      return inCompany(cid)
+        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr'];
+    }
+
+    function isAnyCompanyMgr() {
+      return hasProfile()
+        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin'];
+    }
+
     function optStr(obj, k, maxLen) {
       return !(k in obj) || (obj[k] is string && obj[k].size() <= maxLen);
     }
@@ -141,7 +157,7 @@ service cloud.firestore {
       return d.keys().hasAll(['full_name', 'company_id', 'role', 'canViewAllFlights', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly([
           'full_name', 'username', 'email', 'company_id', 'role', 'camo',
-          'canViewAllFlights', 'avatarData', 'consent_version', 'explicit_version',
+          'canViewAllFlights', 'canEditSchedule', 'avatarData', 'consent_version', 'explicit_version',
           'loc_consent', 'createdAt', 'updatedAt'
         ])
         && d.full_name is string && d.full_name.size() >= 1 && d.full_name.size() <= 120
@@ -151,6 +167,7 @@ service cloud.firestore {
         && d.role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin', 'staff']
         && optStr(d, 'camo', 80)
         && d.canViewAllFlights is bool
+        && optBool(d, 'canEditSchedule')
         && optStr(d, 'avatarData', 250000)
         && optStr(d, 'consent_version', 16)
         && optStr(d, 'explicit_version', 16)
@@ -352,12 +369,15 @@ service cloud.firestore {
 
     function isValidPushToken(d) {
       return d.keys().hasAll(['user_id', 'platform', 'slot_enabled', 'updatedAt'])
-        && d.keys().hasOnly(['user_id', 'company_id', 'platform', 'token', 'slot_enabled', 'slot_cfg', 'updatedAt'])
+        && d.keys().hasOnly(['user_id', 'company_id', 'role', 'staff_group', 'platform', 'token', 'slot_enabled', 'announcements_enabled', 'slot_cfg', 'updatedAt'])
         && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
         && optStr(d, 'company_id', 128)
+        && optStr(d, 'role', 40)
+        && optStr(d, 'staff_group', 40)
         && d.platform in ['ios', 'android', 'web']
         && optStr(d, 'token', 512)
         && d.slot_enabled is bool
+        && optBool(d, 'announcements_enabled')
         && (!('slot_cfg' in d) || d.slot_cfg is map)
         && d.updatedAt is timestamp;
     }
@@ -456,6 +476,68 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function isValidAnnouncement(d) {
+      return d.keys().hasAll([
+          'scope', 'company_id', 'target_all_companies', 'target_company_ids',
+          'target_group', 'category', 'title', 'body', 'active', 'attachments',
+          'created_by', 'created_by_name', 'created_by_role', 'created_at_iso',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'scope', 'company_id', 'target_all_companies', 'target_company_ids',
+          'target_group', 'category', 'title', 'body', 'expires_at', 'active',
+          'attachments', 'created_by', 'created_by_name', 'created_by_role',
+          'created_at_iso', 'createdAt', 'updatedAt'
+        ])
+        && d.scope in ['platform', 'company']
+        && d.company_id is string && d.company_id.size() <= 128
+        && d.target_all_companies is bool
+        && d.target_company_ids is list
+        && d.target_company_ids.size() <= 200
+        && (d.target_company_ids.size() == 0 || d.target_company_ids[0] is string)
+        && d.target_group in ['managers', 'all', 'pilot_group', 'pilot', 'copilot', 'ground']
+        && d.category in ['announcement', 'update', 'urgent']
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.body is string && d.body.size() >= 1 && d.body.size() <= 4000
+        && optStr(d, 'expires_at', 32)
+        && d.active is bool
+        && d.attachments is list
+        && d.attachments.size() <= 4
+        && (d.attachments.size() == 0 || d.attachments[0] is map)
+        && d.created_by is string && d.created_by.size() >= 1 && d.created_by.size() <= 128
+        && d.created_by_name is string && d.created_by_name.size() >= 1 && d.created_by_name.size() <= 120
+        && d.created_by_role is string && d.created_by_role.size() >= 1 && d.created_by_role.size() <= 40
+        && d.created_at_iso is string && d.created_at_iso.size() >= 1 && d.created_at_iso.size() <= 40
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementFile(d) {
+      return d.keys().hasAll([
+          'announcement_id', 'scope', 'company_id', 'target_all_companies',
+          'target_company_ids', 'file_name', 'file_mime', 'file_data',
+          'file_size', 'uploaded_by', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'announcement_id', 'scope', 'company_id', 'target_all_companies',
+          'target_company_ids', 'file_name', 'file_mime', 'file_data',
+          'file_size', 'uploaded_by', 'createdAt'
+        ])
+        && d.announcement_id is string && d.announcement_id.size() >= 1 && d.announcement_id.size() <= 128
+        && d.scope in ['platform', 'company']
+        && d.company_id is string && d.company_id.size() <= 128
+        && d.target_all_companies is bool
+        && d.target_company_ids is list
+        && d.target_company_ids.size() <= 200
+        && (d.target_company_ids.size() == 0 || d.target_company_ids[0] is string)
+        && d.file_name is string && d.file_name.size() >= 1 && d.file_name.size() <= 200
+        && d.file_mime is string && d.file_mime.size() >= 1 && d.file_mime.size() <= 120
+        && d.file_data is string && d.file_data.size() >= 1 && d.file_data.size() <= 900000
+        && d.file_size is number && d.file_size >= 0 && d.file_size <= 2000000
+        && d.uploaded_by is string && d.uploaded_by.size() >= 1 && d.uploaded_by.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTION RULES
     // =========================================================================
@@ -530,7 +612,8 @@ service cloud.firestore {
           || (isQualityOrAdmin(incoming().company_id)
             && !exists(/databases/$(database)/documents/profiles/$(userId))
             && incoming().role == 'staff'
-            && incoming().canViewAllFlights == false)
+            && incoming().canViewAllFlights == false
+            && (!('canEditSchedule' in incoming()) || incoming().canEditSchedule == false))
         );
       allow update: if isValidProfile(incoming())
         && incoming().company_id == existing().company_id
@@ -543,13 +626,14 @@ service cloud.firestore {
             && incoming().canViewAllFlights == existing().canViewAllFlights
             && incoming().full_name == existing().full_name
             && incoming().diff(existing()).affectedKeys().hasOnly(['avatarData', 'consent_version', 'explicit_version', 'loc_consent', 'updatedAt']))
-          // Company admin: can change role, canViewAllFlights, camo, full_name within their company
+          // Company admin: can change role, canViewAllFlights, canEditSchedule, camo, full_name within their company
           || isCompanyAdmin(existing().company_id)
-          // Quality manager: can update non-admin role (cannot assign admin or change canViewAllFlights)
+          // Quality manager: can update non-admin role (cannot assign admin or change canViewAllFlights / canEditSchedule)
           || (isQualityOrAdmin(existing().company_id)
             && existing().role != 'admin'
             && incoming().role != 'admin'
-            && incoming().canViewAllFlights == existing().canViewAllFlights)
+            && incoming().canViewAllFlights == existing().canViewAllFlights
+            && !incoming().diff(existing()).affectedKeys().hasAny(['canEditSchedule', 'canViewAllFlights']))
           || isSuperAdmin()
         );
       allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
@@ -563,10 +647,15 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidStaff(incoming())
-        && (isDocMgr(existing().company_id) || isSuperAdmin())
         && incoming().company_id == existing().company_id
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isDocMgr(existing().company_id)
+          || isSuperAdmin()
+          || (canEditCompanySchedule(existing().company_id)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['sort_order', 'updatedAt']))
+        );
       allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
     }
 
@@ -626,13 +715,13 @@ service cloud.firestore {
       allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
       allow create: if isValidId(logId)
         && isValidDutyLog(incoming())
-        && isFlightOrAdmin(incoming().company_id)
+        && canEditCompanySchedule(incoming().company_id)
         && incoming().createdAt == request.time;
       allow update: if isValidDutyLog(incoming())
-        && isFlightOrAdmin(existing().company_id)
+        && canEditCompanySchedule(existing().company_id)
         && incoming().company_id == existing().company_id
         && incoming().createdAt == existing().createdAt;
-      allow delete: if isFlightOrAdmin(existing().company_id) || isSuperAdmin();
+      allow delete: if canEditCompanySchedule(existing().company_id) || isSuperAdmin();
     }
 
     match /trainings/{trainingId} {
@@ -836,6 +925,96 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'admin_note', 'resolved_at', 'updatedAt']);
       allow delete: if isSuperAdmin() && isValidId(logId);
+    }
+
+    match /announcements/{announcementId} {
+      allow get: if isSignedIn() && isValidId(announcementId) && (
+        isSuperAdmin()
+        || (existing().scope == 'company' && inCompany(existing().company_id))
+        || (existing().scope == 'platform'
+          && isAnyCompanyMgr()
+          && (existing().target_all_companies == true
+            || myProfile().company_id in existing().target_company_ids))
+      );
+      allow list: if isSignedIn() && (
+        isSuperAdmin()
+        || (resource.data.scope == 'company' && inCompany(resource.data.company_id))
+        || (resource.data.scope == 'platform'
+          && isAnyCompanyMgr()
+          && (resource.data.target_all_companies == true
+            || myProfile().company_id in resource.data.target_company_ids))
+      );
+      allow create: if isSignedIn()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().created_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().scope == 'platform'
+            && isSuperAdmin()
+            && incoming().company_id == ''
+            && incoming().target_group == 'managers')
+          || (incoming().scope == 'company'
+            && incoming().company_id.size() >= 1
+            && isAnnouncementMgr(incoming().company_id)
+            && incoming().target_all_companies == false
+            && incoming().target_company_ids.size() == 0
+            && incoming().target_group in ['all', 'pilot_group', 'pilot', 'copilot', 'ground'])
+        );
+      allow update: if isSignedIn()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().scope == existing().scope
+        && incoming().company_id == existing().company_id
+        && incoming().created_by == existing().created_by
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'title', 'body', 'expires_at', 'category', 'updatedAt'])
+        && (
+          (existing().scope == 'platform' && isSuperAdmin())
+          || (existing().scope == 'company' && isAnnouncementMgr(existing().company_id))
+        );
+      allow delete: if isSignedIn()
+        && isValidId(announcementId)
+        && (
+          (existing().scope == 'platform' && isSuperAdmin())
+          || (existing().scope == 'company' && isAnnouncementMgr(existing().company_id))
+        );
+    }
+
+    match /announcement_files/{fileId} {
+      allow get: if isSignedIn() && isValidId(fileId) && (
+        isSuperAdmin()
+        || (existing().scope == 'company' && inCompany(existing().company_id))
+        || (existing().scope == 'platform'
+          && isAnyCompanyMgr()
+          && (existing().target_all_companies == true
+            || myProfile().company_id in existing().target_company_ids))
+      );
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(fileId)
+        && isValidAnnouncementFile(incoming())
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          (incoming().scope == 'platform'
+            && isSuperAdmin()
+            && incoming().company_id == '')
+          || (incoming().scope == 'company'
+            && incoming().company_id.size() >= 1
+            && isAnnouncementMgr(incoming().company_id)
+            && incoming().target_all_companies == false
+            && incoming().target_company_ids.size() == 0)
+        );
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(fileId)
+        && (
+          (existing().scope == 'platform' && isSuperAdmin())
+          || (existing().scope == 'company' && isAnnouncementMgr(existing().company_id))
+        );
     }
   }
 }

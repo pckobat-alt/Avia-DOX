@@ -815,7 +815,10 @@ const AVDB = (() => {
   async function setUserRole(uid, role) {
     return runOp("update", `profiles/${uid}`, async ({ db, fsApi }) => {
       const patch = { role, updatedAt: fsApi.serverTimestamp() };
-      if (role === "admin") patch.canViewAllFlights = true;
+      if (role === "admin") {
+        patch.canViewAllFlights = true;
+        patch.canEditSchedule = true;
+      }
       await fsApi.updateDoc(fsApi.doc(db, "profiles", uid), patch);
     });
   }
@@ -827,6 +830,25 @@ const AVDB = (() => {
         updatedAt: fsApi.serverTimestamp(),
       });
     });
+  }
+
+  async function setScheduleAccess(uid, canEditSchedule) {
+    return runOp("update", `profiles/${uid}`, async ({ db, fsApi }) => {
+      await fsApi.updateDoc(fsApi.doc(db, "profiles", uid), {
+        canEditSchedule: !!canEditSchedule,
+        updatedAt: fsApi.serverTimestamp(),
+      });
+    });
+  }
+
+  async function getIdToken() {
+    const F = fb();
+    if (!F || !F.auth || !F.auth.currentUser) return "";
+    try {
+      return await F.auth.currentUser.getIdToken();
+    } catch (_) {
+      return "";
+    }
   }
 
   async function removeUserProfile(uid) {
@@ -1441,13 +1463,231 @@ const AVDB = (() => {
         platform: ["ios", "android", "web"].includes(payload.platform) ? payload.platform : "web",
         token: payload.token || "",
         slot_enabled: payload.slot_enabled !== false,
+        announcements_enabled: payload.announcements_enabled !== false,
         updatedAt: fsApi.serverTimestamp(),
       };
+      if (payload.role) docData.role = String(payload.role).slice(0, 40);
+      if (payload.staff_group) docData.staff_group = String(payload.staff_group).slice(0, 40);
       if (payload.slot_cfg && typeof payload.slot_cfg === "object") {
         docData.slot_cfg = payload.slot_cfg;
       }
       await fsApi.setDoc(fsApi.doc(db, "push_tokens", uid), docData);
     });
+  }
+
+  /* ---------- İki Kademeli Duyuru & Güncelleme Sistemi (Announcements & Files) ---------- */
+  async function createAnnouncement(payload, rawFiles) {
+    const F = fb();
+    if (!F || !F.auth.currentUser) throw new Error("Oturum bulunamadı.");
+    const uid = F.auth.currentUser.uid;
+    const annId = newId();
+    const scope = payload.scope === "platform" ? "platform" : "company";
+    const coId = scope === "platform" ? "" : String(payload.company_id || "").trim();
+    const targetAllCompanies = scope === "platform" ? !!payload.target_all_companies : false;
+    const targetCompanyIds = scope === "platform" && !targetAllCompanies
+      ? [...new Set((payload.target_company_ids || []).map(x => String(x || "").trim()).filter(Boolean))].slice(0, 200)
+      : [];
+    const validGroups = ["managers", "all", "pilot_group", "pilot", "copilot", "ground"];
+    const targetGroup = scope === "platform"
+      ? "managers"
+      : (validGroups.includes(payload.target_group) ? payload.target_group : "all");
+    const validCats = ["announcement", "update", "urgent"];
+    const category = validCats.includes(payload.category) ? payload.category : "announcement";
+    const title = String(payload.title || "").trim().slice(0, 160);
+    const body = String(payload.body || "").trim().slice(0, 4000);
+    if (!title || !body) throw new Error("Duyuru başlığı ve içeriği zorunludur.");
+    if (scope === "platform" && !targetAllCompanies && !targetCompanyIds.length) {
+      throw new Error("En az bir şirket seçin veya Tüm Şirketler seçeneğini işaretleyin.");
+    }
+    const expiresAt = String(payload.expires_at || "").trim().slice(0, 32);
+    const createdIso = new Date().toISOString();
+
+    const files = Array.isArray(rawFiles) ? rawFiles.slice(0, 4) : [];
+    const uploadedMeta = [];
+    const uploadedIds = [];
+
+    try {
+      for (const f of files) {
+        const stored = await fileToStoredData(f, 820000);
+        const fid = newId();
+        const isImg = /^image\//i.test(stored.mime || f.type || "");
+        await runOp("create", `announcement_files/${fid}`, async ({ db, fsApi }) => {
+          await fsApi.setDoc(fsApi.doc(db, "announcement_files", fid), {
+            announcement_id: annId,
+            scope,
+            company_id: coId,
+            target_all_companies: targetAllCompanies,
+            target_company_ids: targetCompanyIds,
+            file_name: String(f.name || "ek").slice(0, 200),
+            file_mime: String(stored.mime || "application/octet-stream").slice(0, 120),
+            file_data: stored.dataUrl,
+            file_size: Number(f.size) || stored.dataUrl.length,
+            uploaded_by: uid,
+            createdAt: fsApi.serverTimestamp(),
+          });
+        });
+        uploadedIds.push(fid);
+        uploadedMeta.push({
+          id: fid,
+          name: String(f.name || "ek").slice(0, 200),
+          mime: String(stored.mime || "application/octet-stream").slice(0, 120),
+          size: Number(f.size) || 0,
+          is_image: isImg,
+        });
+      }
+
+      const docData = {
+        scope,
+        company_id: coId,
+        target_all_companies: targetAllCompanies,
+        target_company_ids: targetCompanyIds,
+        target_group: targetGroup,
+        category,
+        title,
+        body,
+        expires_at: expiresAt,
+        active: true,
+        attachments: uploadedMeta,
+        created_by: uid,
+        created_by_name: String(payload.created_by_name || "Yetkili").trim().slice(0, 120) || "Yetkili",
+        created_by_role: String(payload.created_by_role || (scope === "platform" ? "super_admin" : "admin")).slice(0, 40),
+        created_at_iso: createdIso,
+        createdAt: F.fsApi.serverTimestamp(),
+        updatedAt: F.fsApi.serverTimestamp(),
+      };
+
+      await runOp("create", `announcements/${annId}`, async ({ db, fsApi }) => {
+        await fsApi.setDoc(fsApi.doc(db, "announcements", annId), docData);
+      });
+      return { id: annId, ...docData, created_at: createdIso };
+    } catch (e) {
+      // Cleanup partial attachment uploads if announcement doc write failed
+      for (const fid of uploadedIds) {
+        try {
+          await F.fsApi.deleteDoc(F.fsApi.doc(F.db, "announcement_files", fid));
+        } catch (_) {}
+      }
+      throw e;
+    }
+  }
+
+  async function updateAnnouncement(id, patch) {
+    return runOp("update", `announcements/${id}`, async ({ db, fsApi }) => {
+      const upd = { updatedAt: fsApi.serverTimestamp() };
+      if ("active" in patch) upd.active = !!patch.active;
+      if ("title" in patch) upd.title = String(patch.title || "").trim().slice(0, 160);
+      if ("body" in patch) upd.body = String(patch.body || "").trim().slice(0, 4000);
+      if ("expires_at" in patch) upd.expires_at = String(patch.expires_at || "").trim().slice(0, 32);
+      if ("category" in patch && ["announcement", "update", "urgent"].includes(patch.category)) {
+        upd.category = patch.category;
+      }
+      await fsApi.updateDoc(fsApi.doc(db, "announcements", id), upd);
+    });
+  }
+
+  async function deleteAnnouncement(id, attachmentIds) {
+    return runOp("delete", `announcements/${id}`, async ({ db, fsApi }) => {
+      const batch = fsApi.writeBatch(db);
+      batch.delete(fsApi.doc(db, "announcements", id));
+      for (const fid of (attachmentIds || [])) {
+        if (fid) batch.delete(fsApi.doc(db, "announcement_files", fid));
+      }
+      await batch.commit();
+    });
+  }
+
+  async function getAnnouncementFile(fileId) {
+    return runOp("get", `announcement_files/${fileId}`, async ({ db, fsApi }) => {
+      const snap = await fsApi.getDoc(fsApi.doc(db, "announcement_files", fileId));
+      return snap.exists() ? docOut(snap) : null;
+    });
+  }
+
+  function watchPlatformAnnouncements(onData) {
+    const F = fb();
+    if (!F || !F.auth.currentUser || !isSuperAdminUser(normUser(F.auth.currentUser))) return () => {};
+    const q = F.fsApi.query(
+      F.fsApi.collection(F.db, "announcements"),
+      F.fsApi.where("scope", "==", "platform")
+    );
+    return trackUnsub(F.fsApi.onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map(docOut)
+          .sort((a, b) => String(b.created_at_iso || b.created_at || "").localeCompare(String(a.created_at_iso || a.created_at || "")));
+        onData(list);
+      },
+      (err) => {
+        if (!F.auth.currentUser) return;
+        try { F.handleFirestoreError(err, "list", "announcements"); } catch (_) {}
+      }
+    ));
+  }
+
+  function watchMyAnnouncements(coId, isCompanyManager, onData) {
+    const F = fb();
+    if (!F || !F.auth.currentUser || !coId) return () => {};
+    const buckets = { company: [], platAll: [], platCo: [] };
+    const emit = () => {
+      const byId = new Map();
+      [...buckets.platAll, ...buckets.platCo, ...buckets.company].forEach((row) => {
+        if (row && row.id) byId.set(row.id, row);
+      });
+      const merged = [...byId.values()].sort((a, b) =>
+        String(b.created_at_iso || b.created_at || "").localeCompare(String(a.created_at_iso || a.created_at || ""))
+      );
+      onData(merged);
+    };
+
+    const unsubs = [];
+    const qCo = F.fsApi.query(
+      F.fsApi.collection(F.db, "announcements"),
+      F.fsApi.where("scope", "==", "company"),
+      F.fsApi.where("company_id", "==", coId)
+    );
+    unsubs.push(trackUnsub(F.fsApi.onSnapshot(
+      qCo,
+      (snap) => { buckets.company = snap.docs.map(docOut); emit(); },
+      (err) => {
+        if (!F.auth.currentUser) return;
+        try { F.handleFirestoreError(err, "list", "announcements/company"); } catch (_) {}
+      }
+    )));
+
+    if (isCompanyManager) {
+      const qPlatAll = F.fsApi.query(
+        F.fsApi.collection(F.db, "announcements"),
+        F.fsApi.where("scope", "==", "platform"),
+        F.fsApi.where("target_all_companies", "==", true)
+      );
+      unsubs.push(trackUnsub(F.fsApi.onSnapshot(
+        qPlatAll,
+        (snap) => { buckets.platAll = snap.docs.map(docOut); emit(); },
+        (err) => {
+          if (!F.auth.currentUser) return;
+          try { F.handleFirestoreError(err, "list", "announcements/platform_all"); } catch (_) {}
+        }
+      )));
+
+      const qPlatCo = F.fsApi.query(
+        F.fsApi.collection(F.db, "announcements"),
+        F.fsApi.where("scope", "==", "platform"),
+        F.fsApi.where("target_company_ids", "array-contains", coId)
+      );
+      unsubs.push(trackUnsub(F.fsApi.onSnapshot(
+        qPlatCo,
+        (snap) => { buckets.platCo = snap.docs.map(docOut); emit(); },
+        (err) => {
+          if (!F.auth.currentUser) return;
+          try { F.handleFirestoreError(err, "list", "announcements/platform_company"); } catch (_) {}
+        }
+      )));
+    }
+
+    return () => {
+      unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+    };
   }
 
   async function deletePushToken(uid) {
@@ -1696,13 +1936,73 @@ const AVDB = (() => {
     });
   }
 
-  /* ---------- Supabase JSON Importer (Admin Migration Helper) ---------- */
-  async function importSupabaseBackup(coId, uid, payload) {
-    if (!payload || typeof payload !== "object") throw new Error("Geçersiz JSON dosyası.");
-    const counts = { staff: 0, balloons: 0, maintenance_logs: 0, duty_logs: 0, trainings: 0 };
-    const staffIdMap = {};
-    const balloonIdMap = {};
+  /* ---------- Tam Şirket Yedekleme & Eksik Kayıtları Geri Yükleme (Yalnızca Admin) ---------- */
+  async function listCompanyAnnouncements(coId) {
+    return runOp("list", "announcements", async ({ db, fsApi }) => {
+      const q = fsApi.query(
+        fsApi.collection(db, "announcements"),
+        fsApi.where("company_id", "==", coId)
+      );
+      const snap = await fsApi.getDocs(q);
+      return snap.docs
+        .map((d) => ({ id: d.id, ...d.data() }))
+        .filter((a) => a.scope === "company");
+    });
+  }
 
+  async function exportCompanyBackup(coId) {
+    if (!coId) throw new Error("Şirket kimliği bulunamadı.");
+    const [
+      company,
+      staff,
+      documents,
+      balloons,
+      balloon_docs,
+      maintenance_logs,
+      duty_logs,
+      trainings,
+      training_files,
+      exams,
+      announcements,
+    ] = await Promise.all([
+      getCompany(coId).catch(() => null),
+      listStaff(coId).catch(() => []),
+      listDocuments(coId).catch(() => []),
+      listBalloons(coId).catch(() => []),
+      listBalloonDocs(coId).catch(() => []),
+      listMaintenanceLogs(coId).catch(() => []),
+      listDutyLogs(coId).catch(() => []),
+      listTrainings(coId).catch(() => []),
+      listTrainingFiles(coId).catch(() => []),
+      listExams(coId).catch(() => []),
+      listCompanyAnnouncements(coId).catch(() => []),
+    ]);
+    return {
+      format: "aviadox-company-backup",
+      version: 2,
+      exported_at: new Date().toISOString(),
+      company: company ? {
+        id: company.id || coId,
+        name: company.name || "",
+        logoData: company.logoData || "",
+        kmlText: company.kmlText || "",
+      } : { id: coId, name: "", logoData: "", kmlText: "" },
+      staff: staff || [],
+      documents: documents || [],
+      balloons: balloons || [],
+      balloon_docs: balloon_docs || [],
+      maintenance_logs: maintenance_logs || [],
+      duty_logs: duty_logs || [],
+      trainings: trainings || [],
+      training_files: training_files || [],
+      exams: exams || [],
+      announcements: announcements || [],
+    };
+  }
+
+  async function restoreCompanyBackup(coId, uid, payload) {
+    if (!payload || typeof payload !== "object") throw new Error("Geçersiz JSON dosyası.");
+    const norm = (v) => String(v == null ? "" : v).trim().toLocaleLowerCase("tr-TR");
     const normJob = (j) => {
       const s = String(j || "").toLowerCase();
       if (s === "pilot") return "pilot";
@@ -1710,21 +2010,105 @@ const AVDB = (() => {
       return "ground";
     };
 
-    if (Array.isArray(payload.staff)) {
-      for (const s of payload.staff) {
-        if (!s || !s.full_name) continue;
-        const created = await addStaff(coId, String(s.full_name).trim(), normJob(s.job_title));
-        if (s.id) staffIdMap[s.id] = created.id;
-        if (s.active === false || s.sort_order != null) {
-          await updateStaff(created.id, { active: s.active !== false, sort_order: s.sort_order != null ? Number(s.sort_order) : 9999 });
-        }
-        counts.staff++;
+    const [
+      curCo,
+      exStaff,
+      exDocs,
+      exBalloons,
+      exBDocs,
+      exMLogs,
+      exDuty,
+      exTrainings,
+      exTFiles,
+      exExams,
+      exAnns,
+    ] = await Promise.all([
+      getCompany(coId).catch(() => null),
+      listStaff(coId).catch(() => []),
+      listDocuments(coId).catch(() => []),
+      listBalloons(coId).catch(() => []),
+      listBalloonDocs(coId).catch(() => []),
+      listMaintenanceLogs(coId).catch(() => []),
+      listDutyLogs(coId).catch(() => []),
+      listTrainings(coId).catch(() => []),
+      listTrainingFiles(coId).catch(() => []),
+      listExams(coId).catch(() => []),
+      listCompanyAnnouncements(coId).catch(() => []),
+    ]);
+
+    const added = {
+      company_assets: 0, staff: 0, documents: 0, balloons: 0, balloon_docs: 0,
+      maintenance_logs: 0, duty_logs: 0, trainings: 0, training_files: 0, exams: 0, announcements: 0,
+    };
+    const skipped = {
+      company_assets: 0, staff: 0, documents: 0, balloons: 0, balloon_docs: 0,
+      maintenance_logs: 0, duty_logs: 0, trainings: 0, training_files: 0, exams: 0, announcements: 0,
+    };
+
+    // 1. Şirket logosu ve KML (yalnızca mevcut şirkette boşsa ekle)
+    if (payload.company && typeof payload.company === "object") {
+      if (payload.company.logoData && (!curCo || !curCo.logoData)) {
+        await updateCompanyLogo(coId, String(payload.company.logoData));
+        added.company_assets++;
+      } else if (payload.company.logoData) {
+        skipped.company_assets++;
+      }
+      if (payload.company.kmlText && (!curCo || !curCo.kmlText)) {
+        await updateCompanyKml(coId, String(payload.company.kmlText));
+        added.company_assets++;
+      } else if (payload.company.kmlText) {
+        skipped.company_assets++;
       }
     }
 
+    // 2. Personel (mevcutlara dokunma, eksikleri ekle)
+    const staffKeyMap = new Map();
+    const staffIdMap = {};
+    (exStaff || []).forEach((s) => {
+      const k = `${norm(s.full_name)}|${normJob(s.job_title)}`;
+      staffKeyMap.set(k, s.id);
+      staffIdMap[s.id] = s.id;
+    });
+    if (Array.isArray(payload.staff)) {
+      for (const s of payload.staff) {
+        if (!s || !s.full_name) continue;
+        const job = normJob(s.job_title);
+        const k = `${norm(s.full_name)}|${job}`;
+        if (staffKeyMap.has(k)) {
+          if (s.id) staffIdMap[s.id] = staffKeyMap.get(k);
+          skipped.staff++;
+          continue;
+        }
+        const created = await addStaff(coId, String(s.full_name).trim(), job);
+        staffKeyMap.set(k, created.id);
+        if (s.id) staffIdMap[s.id] = created.id;
+        if (s.active === false || s.sort_order != null) {
+          await updateStaff(created.id, {
+            active: s.active !== false,
+            sort_order: s.sort_order != null ? Number(s.sort_order) : 9999,
+          });
+        }
+        added.staff++;
+      }
+    }
+
+    // 3. Balonlar (tescil bazlı)
+    const balKeyMap = new Map();
+    const balloonIdMap = {};
+    (exBalloons || []).forEach((b) => {
+      const k = norm(b.registration);
+      balKeyMap.set(k, b.id);
+      balloonIdMap[b.id] = b.id;
+    });
     if (Array.isArray(payload.balloons)) {
       for (const b of payload.balloons) {
         if (!b || !b.registration) continue;
+        const k = norm(b.registration);
+        if (balKeyMap.has(k)) {
+          if (b.id) balloonIdMap[b.id] = balKeyMap.get(k);
+          skipped.balloons++;
+          continue;
+        }
         const created = await addBalloon({
           company_id: coId,
           registration: String(b.registration).trim(),
@@ -1732,6 +2116,7 @@ const AVDB = (() => {
           hours_since_100h: Number(b.hours_since_100h) || 0,
           annual_due: b.annual_due || "",
         });
+        balKeyMap.set(k, created.id);
         if (b.id) balloonIdMap[b.id] = created.id;
         await updateBalloon(created.id, {
           last_maint_date: b.last_maint_date || "",
@@ -1744,59 +2129,225 @@ const AVDB = (() => {
           insurance_start: b.insurance_start || "",
           camo: b.camo || "",
         });
-        counts.balloons++;
+        added.balloons++;
       }
     }
 
+    // 4. Şirket & Personel Evrakları
+    const docKeySet = new Set(
+      (exDocs || []).map((d) => `${d.scope || "company"}|${d.staff_id || ""}|${norm(d.doc_type)}|${norm(d.file_name)}|${d.expires_on || ""}`)
+    );
+    if (Array.isArray(payload.documents)) {
+      for (const d of payload.documents) {
+        if (!d || !d.doc_type) continue;
+        const sc = d.scope === "staff" ? "staff" : "company";
+        const sid = sc === "staff" ? ((d.staff_id && staffIdMap[d.staff_id]) || d.staff_id || "") : "";
+        const k = `${sc}|${sid}|${norm(d.doc_type)}|${norm(d.file_name)}|${d.expires_on || ""}`;
+        if (docKeySet.has(k)) { skipped.documents++; continue; }
+        await addDocument({
+          company_id: coId,
+          scope: sc,
+          staff_id: sid,
+          doc_type: String(d.doc_type),
+          expires_on: d.expires_on || "",
+          file_name: d.file_name || "evrak",
+          file_mime: d.file_mime || "application/octet-stream",
+          file_data: d.file_data || "",
+          uploaded_by: uid,
+        });
+        docKeySet.add(k);
+        added.documents++;
+      }
+    }
+
+    // 5. Balon Evrakları
+    const bdocKeySet = new Set(
+      (exBDocs || []).map((d) => `${d.balloon_id || ""}|${norm(d.doc_type)}|${norm(d.file_name)}|${d.expires_on || ""}`)
+    );
+    if (Array.isArray(payload.balloon_docs)) {
+      for (const d of payload.balloon_docs) {
+        if (!d || !d.doc_type) continue;
+        const bid = (d.balloon_id && balloonIdMap[d.balloon_id]) || d.balloon_id || "";
+        if (!bid) continue;
+        const k = `${bid}|${norm(d.doc_type)}|${norm(d.file_name)}|${d.expires_on || ""}`;
+        if (bdocKeySet.has(k)) { skipped.balloon_docs++; continue; }
+        await addBalloonDoc({
+          company_id: coId,
+          balloon_id: bid,
+          doc_type: String(d.doc_type),
+          expires_on: d.expires_on || "",
+          file_name: d.file_name || "balon_evrak",
+          file_mime: d.file_mime || "application/octet-stream",
+          file_data: d.file_data || "",
+          uploaded_by: uid,
+        });
+        bdocKeySet.add(k);
+        added.balloon_docs++;
+      }
+    }
+
+    // 6. Bakım Kayıtları
+    const mlogKeySet = new Set(
+      (exMLogs || []).map((m) => `${m.balloon_id || ""}|${String(m.done_on || "").slice(0, 10)}|${m.kind || "preventive"}|${norm(m.work)}`)
+    );
     if (Array.isArray(payload.maintenance_logs)) {
       for (const m of payload.maintenance_logs) {
         if (!m || !m.work || !m.done_on) continue;
         const bid = (m.balloon_id && balloonIdMap[m.balloon_id]) || m.balloon_id || "imported";
+        const kind = m.kind === "corrective" ? "corrective" : "preventive";
+        const doneOn = String(m.done_on).slice(0, 10);
+        const k = `${bid}|${doneOn}|${kind}|${norm(m.work)}`;
+        if (mlogKeySet.has(k)) { skipped.maintenance_logs++; continue; }
         await addMaintenanceLog({
           company_id: coId,
           balloon_id: bid,
           balloon_reg: m.balloon_reg || "BALON",
           work: String(m.work).slice(0, 500),
-          kind: m.kind === "corrective" ? "corrective" : "preventive",
-          done_on: String(m.done_on).slice(0, 10),
+          kind,
+          done_on: doneOn,
         });
-        counts.maintenance_logs++;
+        mlogKeySet.add(k);
+        added.maintenance_logs++;
       }
     }
 
+    // 7. Uçuş & Çalışma Çizelgesi Kayıtları
+    const dutyKeySet = new Set(
+      (exDuty || []).map((l) => `${l.staff_id || ""}|${String(l.log_date || "").slice(0, 10)}|${l.status || "flew"}|${Number(l.duty_hours) || 0}|${Number(l.flight_hours) || 0}`)
+    );
     if (Array.isArray(payload.duty_logs)) {
       for (const l of payload.duty_logs) {
         if (!l || !l.log_date || !l.staff_id) continue;
         const sid = staffIdMap[l.staff_id] || l.staff_id;
+        const logDate = String(l.log_date).slice(0, 10);
+        const st = ["flew", "leave", "field_cancel", "pre_cancel"].includes(l.status) ? l.status : "flew";
+        const dh = Number(l.duty_hours) || 0;
+        const fh = Number(l.flight_hours) || 0;
+        const k = `${sid}|${logDate}|${st}|${dh}|${fh}`;
+        if (dutyKeySet.has(k)) { skipped.duty_logs++; continue; }
         await addDutyLog({
           company_id: coId,
           staff_id: sid,
-          log_date: String(l.log_date).slice(0, 10),
-          status: ["flew", "leave", "field_cancel", "pre_cancel"].includes(l.status) ? l.status : "flew",
-          duty_hours: Number(l.duty_hours) || 0,
-          flight_hours: Number(l.flight_hours) || 0,
+          log_date: logDate,
+          status: st,
+          duty_hours: dh,
+          flight_hours: fh,
           shift: l.shift || "",
         });
-        counts.duty_logs++;
+        dutyKeySet.add(k);
+        added.duty_logs++;
       }
     }
 
+    // 8. Eğitimler ve Eğitim Evrakları
+    const trKeyMap = new Map();
+    const trainingIdMap = {};
+    (exTrainings || []).forEach((t) => {
+      const k = `${norm(t.title)}|${String(t.trained_on || "").slice(0, 10)}`;
+      trKeyMap.set(k, t.id);
+      trainingIdMap[t.id] = t.id;
+    });
     if (Array.isArray(payload.trainings)) {
       for (const t of payload.trainings) {
         if (!t || !t.title || !t.trained_on) continue;
-        await addTraining({
+        const dStr = String(t.trained_on).slice(0, 10);
+        const k = `${norm(t.title)}|${dStr}`;
+        if (trKeyMap.has(k)) {
+          if (t.id) trainingIdMap[t.id] = trKeyMap.get(k);
+          skipped.trainings++;
+          continue;
+        }
+        const created = await addTraining({
           company_id: coId,
           title: String(t.title).slice(0, 200),
-          trained_on: String(t.trained_on).slice(0, 10),
+          trained_on: dStr,
           trainer: t.trainer || "",
           notes: t.notes || "",
           created_by: uid,
         });
-        counts.trainings++;
+        trKeyMap.set(k, created.id);
+        if (t.id) trainingIdMap[t.id] = created.id;
+        added.trainings++;
       }
     }
 
-    return counts;
+    const tfKeySet = new Set(
+      (exTFiles || []).map((f) => `${f.training_id || ""}|${norm(f.file_name)}`)
+    );
+    if (Array.isArray(payload.training_files)) {
+      for (const f of payload.training_files) {
+        if (!f || !f.file_name) continue;
+        const tid = (f.training_id && trainingIdMap[f.training_id]) || f.training_id || "";
+        if (!tid) continue;
+        const k = `${tid}|${norm(f.file_name)}`;
+        if (tfKeySet.has(k)) { skipped.training_files++; continue; }
+        await addTrainingFile({
+          company_id: coId,
+          training_id: tid,
+          file_name: String(f.file_name),
+          file_mime: f.file_mime || "application/octet-stream",
+          file_data: f.file_data || "",
+          uploaded_by: uid,
+        });
+        tfKeySet.add(k);
+        added.training_files++;
+      }
+    }
+
+    // 9. Online Sınavlar
+    const examKeySet = new Set((exExams || []).map((e) => norm(e.title)));
+    if (Array.isArray(payload.exams)) {
+      for (const e of payload.exams) {
+        if (!e || !e.title) continue;
+        const k = norm(e.title);
+        if (examKeySet.has(k)) { skipped.exams++; continue; }
+        const copy = { ...e };
+        delete copy.id;
+        copy.company_id = coId;
+        copy.created_by = uid;
+        await saveExam(copy);
+        examKeySet.add(k);
+        added.exams++;
+      }
+    }
+
+    // 10. Şirket İçi Duyurular
+    const annKeySet = new Set(
+      (exAnns || []).map((a) => `${norm(a.title)}|${norm(a.body).slice(0, 120)}`)
+    );
+    if (Array.isArray(payload.announcements)) {
+      for (const a of payload.announcements) {
+        if (!a || !a.title || !a.body || (a.scope && a.scope !== "company")) continue;
+        const k = `${norm(a.title)}|${norm(a.body).slice(0, 120)}`;
+        if (annKeySet.has(k)) { skipped.announcements++; continue; }
+        await createAnnouncement({
+          scope: "company",
+          company_id: coId,
+          target_all_companies: false,
+          target_company_ids: [],
+          target_group: a.target_group || "all",
+          category: a.category || "announcement",
+          title: String(a.title).slice(0, 160),
+          body: String(a.body).slice(0, 4000),
+          active: a.active !== false,
+          expires_at: a.expires_at || "",
+          created_by: uid,
+          created_by_name: a.created_by_name || "",
+          files: [],
+        });
+        annKeySet.add(k);
+        added.announcements++;
+      }
+    }
+
+    const totalAdded = Object.values(added).reduce((s, n) => s + n, 0);
+    const totalSkipped = Object.values(skipped).reduce((s, n) => s + n, 0);
+    return { added, skipped, totalAdded, totalSkipped };
+  }
+
+  async function importSupabaseBackup(coId, uid, payload) {
+    const res = await restoreCompanyBackup(coId, uid, payload);
+    return res.added;
   }
 
   return {
@@ -1834,6 +2385,8 @@ const AVDB = (() => {
     updateOwnProfile,
     setUserRole,
     setFlightLogAccess,
+    setScheduleAccess,
+    getIdToken,
     removeUserProfile,
     createJoinRequest,
     getMyJoinRequest,
@@ -1895,6 +2448,15 @@ const AVDB = (() => {
     updateErrorLog,
     deleteErrorLog,
     deleteErrorLogsBatch,
+    createAnnouncement,
+    updateAnnouncement,
+    deleteAnnouncement,
+    getAnnouncementFile,
+    watchPlatformAnnouncements,
+    watchMyAnnouncements,
+    listCompanyAnnouncements,
+    exportCompanyBackup,
+    restoreCompanyBackup,
     importSupabaseBackup,
   };
 })();

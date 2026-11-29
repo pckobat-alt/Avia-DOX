@@ -1,0 +1,32 @@
+/* AviaDoX Türkçe Dil Dosyası — EĞİTİMLER
+ * Sağ taraftaki metni değiştirerek kelime, harf veya noktalama düzenlemesi yapabilirsiniz. */
+AVIADOX_LANG.add("tr", {
+  "📅 Takvim / Plan": "📅 Takvim / Plan",
+  "📋 Liste": "📋 Liste",
+  "➕ Yeni eğitim ekle / planla": "➕ Yeni eğitim ekle / planla",
+  "✏️ Eğitimi düzenle": "✏️ Eğitimi düzenle",
+  "Eğitim adı": "Eğitim adı",
+  "Örn. Acil durum tatbikatı": "Örn. Acil durum tatbikatı",
+  "Eğitmen / eğitimi veren kişi": "Eğitmen / eğitimi veren kişi",
+  "Eğitmen / eğitimi veren kişi (isteğe bağlı)": "Eğitmen / eğitimi veren kişi (isteğe bağlı)",
+  "Eğitmen:": "Eğitmen:",
+  "Not": "Not",
+  "Not (isteğe bağlı)": "Not (isteğe bağlı)",
+  "Planlandı": "Planlandı",
+  "Yapıldı": "Yapıldı",
+  "Planlanan": "Planlanan",
+  "Yapılan": "Yapılan",
+  "Yaklaşan eğitimler": "Yaklaşan eğitimler",
+  "Tüm eğitimler": "Tüm eğitimler",
+  "Tüm aylar": "Tüm aylar",
+  "Bu ay için eğitim yok.": "Bu ay için eğitim yok.",
+  "Bu gün için eğitim yok.": "Bu gün için eğitim yok.",
+  "Eğitimi sil": "Eğitimi sil",
+  "Eğitim adını girin.": "Eğitim adını girin.",
+  "Tarih seçin.": "Tarih seçin.",
+  "Eğitim eklendi": "Eğitim eklendi",
+  "Eğitim güncellendi": "Eğitim güncellendi",
+  "Eğitim silindi": "Eğitim silindi",
+  "Bu eğitim ve tüm evrakları silinsin mi? Geri alınamaz.": "Bu eğitim ve tüm evrakları silinsin mi? Geri alınamaz.",
+  "Çevrimdışı modda eğitim kayıtları yüklenemedi.": "Çevrimdışı modda eğitim kayıtları yüklenemedi."
+});

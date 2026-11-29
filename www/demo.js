@@ -110,6 +110,7 @@ ${pts.join("\n")}
       company_id: "demo-co",
       role: "admin",
       canViewAllFlights: true,
+      canEditSchedule: true,
       consent_version: "1",
       explicit_version: "1",
       loc_consent: true,
@@ -125,10 +126,10 @@ ${pts.join("\n")}
 
     const profiles = [
       profile,
-      { id: "demo-u2", full_name: "Mert Kaya", username: "mert.kaya", email: "mert.kaya@aerodox.app", company_id: "demo-co", role: "flight_mgr", canViewAllFlights: true },
-      { id: "demo-u3", full_name: "Selin Demir", username: "selin.demir", email: "selin.demir@aerodox.app", company_id: "demo-co", role: "quality_mgr", canViewAllFlights: false },
-      { id: "demo-u4", full_name: "Emre Arslan", username: "emre.arslan", email: "emre.arslan@aerodox.app", company_id: "demo-co", role: "ground_mgr", canViewAllFlights: false },
-      { id: "demo-u5", full_name: "Hasan Çelik", username: "hasan.celik", email: "hasan.celik@aerodox.app", company_id: "demo-co", role: "staff", canViewAllFlights: false },
+      { id: "demo-u2", full_name: "Mert Kaya", username: "mert.kaya", email: "mert.kaya@aerodox.app", company_id: "demo-co", role: "flight_mgr", canViewAllFlights: true, canEditSchedule: true },
+      { id: "demo-u3", full_name: "Selin Demir", username: "selin.demir", email: "selin.demir@aerodox.app", company_id: "demo-co", role: "quality_mgr", canViewAllFlights: false, canEditSchedule: false },
+      { id: "demo-u4", full_name: "Emre Arslan", username: "emre.arslan", email: "emre.arslan@aerodox.app", company_id: "demo-co", role: "ground_mgr", canViewAllFlights: false, canEditSchedule: false },
+      { id: "demo-u5", full_name: "Hasan Çelik", username: "hasan.celik", email: "hasan.celik@aerodox.app", company_id: "demo-co", role: "staff", canViewAllFlights: false, canEditSchedule: false },
     ];
 
     const docs = [
@@ -397,6 +398,54 @@ ${pts.join("\n")}
       },
     ];
 
+    const annSvg = sampleCertDataUrl("AviaDoX v1.3 Güncelleme Özeti", "Uçuş & Çalışma Çizelgesi Ayrıldı · Duyuru Sistemi", isoDateOffset(30));
+    const announcementFiles = {
+      "demo-af-1": {
+        id: "demo-af-1",
+        file_name: "AviaDoX_v1.3_Guncelleme_Ozeti.svg",
+        file_mime: "image/svg+xml",
+        file_data: annSvg,
+      },
+    };
+    const announcements = [
+      {
+        id: "demo-ann-1",
+        scope: "platform",
+        company_id: "",
+        target_all_companies: true,
+        target_company_ids: [],
+        target_group: "managers",
+        category: "update",
+        title: "AviaDoX Güncellemesi: Uçuş & Çalışma Saati Çizelgeleri Ayrıldı",
+        body: "Çizelge menüsü altında Uçuş Çizelgesi ve Çalışma Saati artık iki ayrı sayfa olarak çalışır. Ayarlar > Kullanıcı Ayarı bölümünden çizelge veri giriş yetkisini dilediğiniz personele tanımlayabilirsiniz.",
+        attachments: [{ id: "demo-af-1", name: "AviaDoX_v1.3_Guncelleme_Ozeti.svg", mime: "image/svg+xml", size: 2480, is_image: true }],
+        active: true,
+        expires_at: "",
+        created_by: "platform-admin",
+        created_by_name: "AviaDoX Platform Yönetimi",
+        created_at: new Date(nowMs - 4 * 3600 * 1000).toISOString(),
+        created_at_iso: new Date(nowMs - 4 * 3600 * 1000).toISOString(),
+      },
+      {
+        id: "demo-ann-2",
+        scope: "company",
+        company_id: "demo-co",
+        target_all_companies: false,
+        target_company_ids: [],
+        target_group: "all",
+        category: "announcement",
+        title: "Yarın Sabah Operasyon Brifingi · 04:30",
+        body: "Tüm pilotlar, gözlemci pilotlar ve yer ekibi personelinin yarın sabah 04:30'da Göreme ana hangarda hazır bulunması rica olunur. Telsiz bataryaları ve ilk yardım çantaları kontrol edilecektir.",
+        attachments: [],
+        active: true,
+        expires_at: isoDateOffset(7),
+        created_by: "demo-admin",
+        created_by_name: "Ahmet Yılmaz",
+        created_at: new Date(nowMs - 2 * 3600 * 1000).toISOString(),
+        created_at_iso: new Date(nowMs - 2 * 3600 * 1000).toISOString(),
+      },
+    ];
+
     return {
       company,
       user,
@@ -415,6 +464,8 @@ ${pts.join("\n")}
       flights,
       exams,
       examAttempts,
+      announcements,
+      announcementFiles,
     };
   }
 

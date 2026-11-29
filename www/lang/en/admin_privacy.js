@@ -1,0 +1,33 @@
+/* AviaDoX English Language File — ISSUE REPORT, ERROR MONITORING, ADMIN & PRIVACY */
+AVIADOX_LANG.add("en", {
+  "🛠️ Sorun Bildir": "🛠️ Report Issue",
+  "Kategori": "Category",
+  "Konu Başlığı": "Subject",
+  "Açıklama": "Description",
+  "Sorun Bildirimi Gönder": "Submit Issue Report",
+  "Sorun bildiriminiz yöneticilere iletildi ✔": "Your issue report was sent to the admins ✔",
+  "İnternet yok — sorun bildiriminiz kuyruğa alındı, bağlantı gelince iletilecek.": "No internet — your issue report was queued and will be sent automatically when online.",
+  "Hata İzleme": "Error Monitoring",
+  "Uygulama Hatası / Çökme": "App Error / Crash",
+  "Uçuş Kaydı / GPX": "Flight Log / GPX",
+  "Slot Merkezi / Hava Durumu": "Slot Center / Weather",
+  "Evrak / Bakım / Çizelge": "Documents / Maintenance / Schedule",
+
+  "🔒 Gizlilik": "🔒 Privacy",
+  "Hangi verileri neden işlediğimizi ve haklarını okuyabilirsin.": "Read which data we process and why, and what your rights are.",
+  "Gizlilik Politikası": "Privacy Policy",
+  "Gizlilik Politikası ve KVKK Aydınlatma Metni": "Privacy Policy and KVKK Disclosure Notice",
+  "KVKK Aydınlatma Metni": "KVKK Disclosure Notice",
+  "Açık Rıza Beyanı": "Explicit Consent Statement",
+  "Gizlilik ve KVKK Onayı": "Privacy and KVKK Consent",
+  "Kabul ediyorum ve devam et": "I accept and continue",
+  "Kabul etmiyorum (çıkış)": "I do not accept (log out)",
+  "Kabul ediyorum": "I accept",
+  "Aydınlatma Metni": "Disclosure Notice",
+  "Açık Rıza": "Explicit Consent",
+  "Okudum, anladım:": "Read and understood:",
+  "metinlerini okudum, anladım.": "texts, and I understand them.",
+  "— aşağıdaki her rıza ayrıdır:": "— each consent below is separate:",
+  "Açık rıza 1:": "Explicit consent 1:",
+  "Açık rıza 2:": "Explicit consent 2:"
+});

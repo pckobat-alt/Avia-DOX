@@ -8,6 +8,10 @@
 5. **Strict Schema & Size Guards**: Every document write validates required/allowed keys (`hasAll` + `hasOnly`), field types, string `.size()` ceilings, array bounds, and server timestamps (`request.time`).
 6. **Verified Super-Admin Bootstrap**: Email-based super admin check for `pckobat@gmail.com` and `yandi.eray@gmail.com` strictly requires `request.auth.token.email_verified == true`.
 7. **Error Log & Issue Report Isolation (`/error_logs/{logId}`)**: Any signed-in user may create an error log or issue report strictly for themselves (`user_id == request.auth.uid`, `status == 'open'`, `admin_note == ''`, `resolved_at == ''`, server timestamps). Only verified Platform Super Admins (`pckobat@gmail.com`, `yandi.eray@gmail.com`) may read (`get`/`list`), triage (`update` strictly on `status`, `admin_note`, `resolved_at`, `updatedAt`), or delete `/error_logs`.
+8. **Schedule Data-Entry Delegation (`canEditSchedule`)**: Only the company `admin` (or Super Admin) may toggle `canEditSchedule` on `/profiles/{uid}`. Only `admin` or a same-company user with `canEditSchedule == true` may create/update/delete `/duty_logs` or update `sort_order` on `/staff`.
+9. **Two-Tier Announcements & Attachment Isolation (`/announcements`, `/announcement_files`)**:
+   - Platform announcements (`scope == 'platform'`) may ONLY be created/updated/deleted by verified Platform Super Admins (`pckobat@gmail.com`, `yandi.eray@gmail.com`), and may ONLY be read by Super Admins or company managers (`admin`, `flight_mgr`, `ground_mgr`, `quality_mgr`, `camo_admin`) of targeted companies (`target_all_companies == true` or `company_id in target_company_ids`). Regular staff cannot read platform announcements or their attachments.
+   - Company announcements (`scope == 'company'`) may ONLY be created/updated/deleted by same-company `admin`, `flight_mgr`, or `ground_mgr`, and may ONLY be read by members of the same company.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must Return PERMISSION_DENIED)
 1. **Self-Admin Promotion**: Regular staff updates `/profiles/{ownUid}` with `{ role: "admin" }`.
@@ -24,3 +28,6 @@
 12. **Email Spoofing**: Unverified token (`email_verified: false`) claiming `email: "pckobat@gmail.com"` or `"yandi.eray@gmail.com"` attempting admin action.
 13. **Error Log Snooping**: Regular staff or company admin attempts `get` or `list` on `/error_logs`.
 14. **Error Log Triage Hijack**: Regular user creates `/error_logs/{id}` with `status: "resolved"`, forged `user_id`, or non-empty `admin_note`, or attempts `update`/`delete`.
+15. **Self Schedule-Edit Escalation**: Regular staff or quality manager updates `/profiles/{uid}` with `{ canEditSchedule: true }`, or unauthorized `flight_mgr` (`canEditSchedule != true`) creates a `/duty_logs/{id}` document.
+16. **Unauthorized Platform Announcement**: Company admin creates `/announcements/{id}` with `scope: "platform"` or reads a platform announcement targeted only to another company.
+17. **Unauthorized Company Announcement**: Regular staff or `quality_mgr` attempts to create/update/delete `/announcements/{id}` or `/announcement_files/{id}` for their company.

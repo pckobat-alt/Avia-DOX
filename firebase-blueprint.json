@@ -56,6 +56,7 @@
         "role": { "type": "string", "enum": ["admin", "flight_mgr", "ground_mgr", "quality_mgr", "camo_admin", "staff"] },
         "camo": { "type": "string", "maxLength": 80 },
         "canViewAllFlights": { "type": "boolean" },
+        "canEditSchedule": { "type": "boolean" },
         "avatarData": { "type": "string", "maxLength": 250000 },
         "consent_version": { "type": "string", "maxLength": 16 },
         "explicit_version": { "type": "string", "maxLength": 16 },
@@ -293,9 +294,12 @@
       "properties": {
         "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "company_id": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "maxLength": 40 },
+        "staff_group": { "type": "string", "maxLength": 40 },
         "platform": { "type": "string", "enum": ["ios", "android", "web"] },
         "token": { "type": "string", "maxLength": 512 },
         "slot_enabled": { "type": "boolean" },
+        "announcements_enabled": { "type": "boolean" },
         "slot_cfg": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -384,6 +388,50 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["source", "severity", "title", "message", "user_id", "platform", "occurred_at", "status", "admin_note", "resolved_at", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Two-tier announcement or update broadcast from Platform Super Admins to company managers or from company managers (admin, flight_mgr, ground_mgr) to targeted staff groups",
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["platform", "company"] },
+        "company_id": { "type": "string", "maxLength": 128 },
+        "target_all_companies": { "type": "boolean" },
+        "target_company_ids": { "type": "array" },
+        "target_group": { "type": "string", "enum": ["managers", "all", "pilot_group", "pilot", "copilot", "ground"] },
+        "category": { "type": "string", "enum": ["announcement", "update", "urgent"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "expires_at": { "type": "string", "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "attachments": { "type": "array" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "created_by_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "created_by_role": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "created_at_iso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["scope", "company_id", "target_all_companies", "target_company_ids", "target_group", "category", "title", "body", "active", "attachments", "created_by", "created_by_name", "created_by_role", "created_at_iso", "createdAt", "updatedAt"]
+    },
+    "AnnouncementFile": {
+      "title": "AnnouncementFile",
+      "description": "Image or document attachment linked to an Announcement, inheriting identical scope and company isolation",
+      "type": "object",
+      "properties": {
+        "announcement_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["platform", "company"] },
+        "company_id": { "type": "string", "maxLength": 128 },
+        "target_all_companies": { "type": "boolean" },
+        "target_company_ids": { "type": "array" },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "file_mime": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "file_data": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "file_size": { "type": "number" },
+        "uploaded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcement_id", "scope", "company_id", "target_all_companies", "target_company_ids", "file_name", "file_mime", "file_data", "file_size", "uploaded_by", "createdAt"]
     }
   },
   "firestore": {
@@ -474,6 +522,14 @@
     "/error_logs/{logId}": {
       "schema": { "$ref": "#/entities/ErrorLog" },
       "description": "Application crashes, Firestore/API error logs, and user issue reports (read/update/delete strictly restricted to verified Platform Super Admins)"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Platform and company announcements/updates with target scoping and attachment metadata"
+    },
+    "/announcement_files/{fileId}": {
+      "schema": { "$ref": "#/entities/AnnouncementFile" },
+      "description": "Image and file attachments linked to announcements"
     }
   }
 }
