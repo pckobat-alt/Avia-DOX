@@ -1,0 +1,231 @@
+name: AviaDoX iOS (.ipa) Derleme
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'www/**'
+      - 'ios-config/**'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - '.github/workflows/build-ios-ipa.yml'
+
+jobs:
+  build-ios-ipa:
+    name: iOS IPA Derle (macOS + Xcode)
+    runs-on: macos-15
+    steps:
+      - name: Depoyu indir
+        uses: actions/checkout@v4
+
+      - name: Node.js 20 kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bağımlılıkları kur ve çevrimdışı Firebase + Excel paketlerini hazırla
+        run: |
+          npm install
+          npm run prepare:web
+          test -s www/vendor/firebase-bundle.js
+          test -s www/vendor/xlsx-bundle.js
+
+      - name: iOS projesini oluştur, AppDelegate ve Info.plist uygula
+        env:
+          GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          if [ -f "ios-config/AppDelegate.swift" ]; then
+            cp ios-config/AppDelegate.swift ios/App/App/AppDelegate.swift
+          fi
+          if [ -n "${GOOGLE_SERVICE_INFO_PLIST_B64:-}" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
+          fi
+          npx cap sync ios
+
+          if [ -f "www/sounds/aviadox_slot.wav" ]; then
+            cp www/sounds/aviadox_slot.wav ios/App/App/aviadox_slot.wav
+            python3 - <<'PY'
+          import re
+          pbx_path = "ios/App/App.xcodeproj/project.pbxproj"
+          with open(pbx_path, "r", encoding="utf-8") as f:
+              txt = f.read()
+          if "aviadox_slot.wav" not in txt:
+              build_id = "A7B1C2D3E4F5061728394A01"
+              ref_id = "A7B1C2D3E4F5061728394A02"
+              txt, n1 = re.subn(r"(/\* Begin PBXBuildFile section \*/\n)", rf"\1\t\t{build_id} /* aviadox_slot.wav in Resources */ = {{isa = PBXBuildFile; fileRef = {ref_id} /* aviadox_slot.wav */; }};\n", txt, count=1)
+              txt, n2 = re.subn(r"(/\* Begin PBXFileReference section \*/\n)", rf'\1\t\t{ref_id} /* aviadox_slot.wav */ = {{isa = PBXFileReference; lastKnownFileType = audio.wav; path = aviadox_slot.wav; sourceTree = "<group>"; }};\n', txt, count=1)
+              txt, n3 = re.subn(r"(/\* App \*/ = \{\n\s*isa = PBXGroup;\n\s*children = \(\n)", rf"\1\t\t\t\t{ref_id} /* aviadox_slot.wav */,\n", txt, count=1)
+              txt, n4 = re.subn(r"(/\* Begin PBXResourcesBuildPhase section \*/[\s\S]*?files = \(\n)", rf"\1\t\t\t\t{build_id} /* aviadox_slot.wav in Resources */,\n", txt, count=1)
+              if not (n1 == 1 and n2 == 1 and n3 == 1 and n4 == 1):
+                  raise RuntimeError(f"project.pbxproj guncellenemedi: {(n1, n2, n3, n4)}")
+              with open(pbx_path, "w", encoding="utf-8") as f:
+                  f.write(txt)
+          PY
+          fi
+
+          python3 - <<'PY'
+          import plistlib
+          plist_path = "ios/App/App/Info.plist"
+          with open(plist_path, "rb") as f:
+              data = plistlib.load(f)
+          modes = list(data.get("UIBackgroundModes", []))
+          for m in ("location", "remote-notification", "fetch"):
+              if m not in modes:
+                  modes.append(m)
+          data["UIBackgroundModes"] = modes
+          bg_ids = list(data.get("BGTaskSchedulerPermittedIdentifiers", []))
+          if "com.aviadox.app.slotrefresh" not in bg_ids:
+              bg_ids.append("com.aviadox.app.slotrefresh")
+          data["BGTaskSchedulerPermittedIdentifiers"] = bg_ids
+          data["NSSupportsLiveActivities"] = True
+          data["NSLocationWhenInUseUsageDescription"] = (
+              "AviaDoX, balon uçuşlarınızın GPX rotasını, irtifasını, hızını ve yönünü kaydetmek için konumunuzu kullanır."
+          )
+          data["NSLocationAlwaysAndWhenInUseUsageDescription"] = (
+              "AviaDoX, ekran kilitliyken veya uygulama arka plandayken uçuş GPX konum kaydını kesintisiz sürdürmek ve kilit ekranı bildirimini güncellemek için arka plan konum iznine ihtiyaç duyar."
+          )
+          data["NSLocationAlwaysUsageDescription"] = (
+              "AviaDoX, ekran kilitliyken uçuş GPX kaydını kesintisiz sürdürmek için arka plan konum iznine ihtiyaç duyar."
+          )
+          with open(plist_path, "wb") as f:
+              plistlib.dump(data, f)
+          print("Info.plist guncellendi.")
+          PY
+
+      - name: www/splash.gif dosyasından iOS uygulama ikonunu (1024×1024) üret
+        run: |
+          if [ -f "www/splash.gif" ]; then
+            swift - <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          import UniformTypeIdentifiers
+
+          let srcUrl = URL(fileURLWithPath: "www/splash.gif")
+          guard let imgSrc = CGImageSourceCreateWithURL(srcUrl as CFURL, nil),
+                let frame = CGImageSourceCreateImageAtIndex(imgSrc, 0, nil) else {
+              fputs("Hata: www/splash.gif okunamadi.\n", stderr)
+              exit(1)
+          }
+
+          let colorSpace = CGColorSpaceCreateDeviceRGB()
+          var cornerPx: [UInt8] = [11, 25, 41, 255]
+          if let cornerCrop = frame.cropping(to: CGRect(x: 0, y: 0, width: 1, height: 1)),
+             let sampleCtx = CGContext(
+              data: &cornerPx,
+              width: 1,
+              height: 1,
+              bitsPerComponent: 8,
+              bytesPerRow: 4,
+              space: colorSpace,
+              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          ) {
+              sampleCtx.draw(cornerCrop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+          }
+          let bgR = cornerPx[3] >= 128 ? CGFloat(cornerPx[0]) / 255.0 : 11.0 / 255.0
+          let bgG = cornerPx[3] >= 128 ? CGFloat(cornerPx[1]) / 255.0 : 25.0 / 255.0
+          let bgB = cornerPx[3] >= 128 ? CGFloat(cornerPx[2]) / 255.0 : 41.0 / 255.0
+
+          let size = 1024
+          guard let ctx = CGContext(
+              data: nil,
+              width: size,
+              height: size,
+              bitsPerComponent: 8,
+              bytesPerRow: size * 4,
+              space: colorSpace,
+              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+          ) else {
+              fputs("Hata: 1024x1024 ikon baglami olusturulamadi.\n", stderr)
+              exit(1)
+          }
+
+          ctx.interpolationQuality = .high
+          ctx.setFillColor(red: bgR, green: bgG, blue: bgB, alpha: 1.0)
+          ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+
+          let fw = CGFloat(frame.width)
+          let fh = CGFloat(frame.height)
+          let target = CGFloat(size) * 0.88
+          let scale = min(target / fw, target / fh)
+          let dw = fw * scale
+          let dh = fh * scale
+          let rect = CGRect(
+              x: (CGFloat(size) - dw) / 2.0,
+              y: (CGFloat(size) - dh) / 2.0,
+              width: dw,
+              height: dh
+          )
+          ctx.draw(frame, in: rect)
+
+          guard let outImg = ctx.makeImage() else {
+              fputs("Hata: iOS ikon goruntusu uretilemedi.\n", stderr)
+              exit(1)
+          }
+
+          let iconSetDir = URL(fileURLWithPath: "ios/App/App/Assets.xcassets/AppIcon.appiconset")
+          let fm = FileManager.default
+          try fm.createDirectory(at: iconSetDir, withIntermediateDirectories: true)
+          if let existing = try? fm.contentsOfDirectory(at: iconSetDir, includingPropertiesForKeys: nil) {
+              for item in existing where item.pathExtension.lowercased() == "png" {
+                  try? fm.removeItem(at: item)
+              }
+          }
+
+          let outPng = iconSetDir.appendingPathComponent("AppIcon-512@2x.png")
+          guard let dest = CGImageDestinationCreateWithURL(outPng as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+              fputs("Hata: PNG hedefi acilamadi.\n", stderr)
+              exit(1)
+          }
+          CGImageDestinationAddImage(dest, outImg, nil)
+          guard CGImageDestinationFinalize(dest) else {
+              fputs("Hata: PNG kaydedilemedi.\n", stderr)
+              exit(1)
+          }
+
+          let contentsJson = """
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon-512@2x.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          """
+          try contentsJson.write(to: iconSetDir.appendingPathComponent("Contents.json"), atomically: true, encoding: .utf8)
+          print("iOS 1024x1024 opak uygulama ikonu www/splash.gif dosyasindan uretildi.")
+          SWIFT
+          fi
+
+      - name: Xcode Archive ve unsigned .ipa paketle
+        run: |
+          mkdir -p build/Payload
+          xcodebuild \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            -archivePath build/AviaDoX.xcarchive \
+            archive
+          cp -r build/AviaDoX.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -r AviaDoX-unsigned.ipa Payload
+
+      - name: iOS IPA dosyasını artifact olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: AviaDoX-iOS-IPA
+          path: build/AviaDoX-unsigned.ipa

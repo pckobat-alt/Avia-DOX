@@ -1,0 +1,33 @@
+<!--
+  AviaDoX — Android 13/14/15+ Arka Plan GPX ve Kilit Ekranı Bildirim İzinleri
+  1) <manifest> kök etiketinde xmlns:tools="http://schemas.android.com/tools" bulunduğundan emin olun.
+  2) <uses-permission> satırlarını <manifest> altına, <service> bloğunu <application> içine ekleyin.
+  (GitHub Actions build-android-apk.yml iş akışı bunları ve ic_stat_aviadox vektör ikonunu otomatik uygular.)
+-->
+
+<!-- 0. <manifest> kök etiketine tools ad alanını ekleyin:
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+-->
+
+<!-- 1. <manifest> içine eklenecek izinler -->
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+<uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.WAKE_LOCK" />
+
+<!-- 2. <application> içine eklenecek Android 14+ (API 34+) Konum Ön Plan Servisi (Manifest Merger çakışmasız) -->
+<!--
+<service
+    android:name="com.equimaps.capacitor_background_geolocation.BackgroundGeolocationService"
+    android:enabled="true"
+    android:exported="false"
+    android:foregroundServiceType="location"
+    tools:node="merge"
+    tools:replace="android:exported" />
+-->

@@ -1,0 +1,841 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // DEFAULT DENY CATCH-ALL
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // SHARED HELPER FUNCTIONS
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn()
+        && request.auth.token.email in ['pckobat@gmail.com', 'yandi.eray@gmail.com']
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_.-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
+    }
+
+    function myProfile() {
+      return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
+    }
+
+    function inCompany(cid) {
+      return hasProfile() && myProfile().company_id == cid;
+    }
+
+    function isCompanyAdmin(cid) {
+      return inCompany(cid) && myProfile().role == 'admin';
+    }
+
+    function isQualityOrAdmin(cid) {
+      return inCompany(cid) && myProfile().role in ['admin', 'quality_mgr'];
+    }
+
+    function isFlightOrAdmin(cid) {
+      return inCompany(cid) && myProfile().role in ['admin', 'flight_mgr', 'camo_admin'];
+    }
+
+    function isBalloonMgr(cid) {
+      return inCompany(cid) && myProfile().role in ['admin', 'camo_admin'];
+    }
+
+    function isDocMgr(cid) {
+      return inCompany(cid)
+        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr'];
+    }
+
+    function canViewCompanyFlights(cid) {
+      return inCompany(cid)
+        && (myProfile().role == 'admin' || myProfile().canViewAllFlights == true);
+    }
+
+    function optStr(obj, k, maxLen) {
+      return !(k in obj) || (obj[k] is string && obj[k].size() <= maxLen);
+    }
+
+    function optNum(obj, k) {
+      return !(k in obj) || (obj[k] is number);
+    }
+
+    function optBool(obj, k) {
+      return !(k in obj) || (obj[k] is bool);
+    }
+
+    // =========================================================================
+    // ENTITY VALIDATORS
+    // =========================================================================
+    function isValidCompany(d) {
+      return d.keys().hasAll(['name', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'name', 'logoData', 'kmlText',
+          'daily_slot_limit', 'annual_price', 'currency', 'billing_cycle',
+          'manager_uid', 'manager_name', 'manager_username', 'status', 'notes',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && optStr(d, 'logoData', 350000)
+        && optStr(d, 'kmlText', 700000)
+        && (!('daily_slot_limit' in d) || (d.daily_slot_limit is number && d.daily_slot_limit >= 1 && d.daily_slot_limit <= 500))
+        && (!('annual_price' in d) || (d.annual_price is number && d.annual_price >= 0 && d.annual_price <= 100000000))
+        && (!('currency' in d) || d.currency in ['TRY', 'EUR', 'USD'])
+        && (!('billing_cycle' in d) || d.billing_cycle == 'yearly')
+        && optStr(d, 'manager_uid', 128)
+        && optStr(d, 'manager_name', 120)
+        && optStr(d, 'manager_username', 80)
+        && (!('status' in d) || d.status in ['active', 'suspended'])
+        && optStr(d, 'notes', 500)
+        && d.createdBy is string && d.createdBy.size() >= 1 && d.createdBy.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCompanyDirectory(d) {
+      return d.keys().hasAll(['name', 'createdAt'])
+        && d.keys().hasOnly(['name', 'createdAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.createdAt is timestamp;
+    }
+
+    function isValidLoginAlias(d) {
+      return d.keys().hasAll(['auth_key', 'active', 'updatedAt'])
+        && d.keys().hasOnly(['auth_key', 'active', 'updatedAt'])
+        && d.auth_key is string && d.auth_key.size() <= 80
+        && d.auth_key.matches('^$|^[a-z0-9._-]+$')
+        && d.active is bool
+        && (!d.active || d.auth_key.size() >= 1)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidProfile(d) {
+      return d.keys().hasAll(['full_name', 'company_id', 'role', 'canViewAllFlights', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'full_name', 'username', 'email', 'company_id', 'role', 'camo',
+          'canViewAllFlights', 'avatarData', 'consent_version', 'explicit_version',
+          'loc_consent', 'createdAt', 'updatedAt'
+        ])
+        && d.full_name is string && d.full_name.size() >= 1 && d.full_name.size() <= 120
+        && optStr(d, 'username', 80)
+        && optStr(d, 'email', 160)
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin', 'staff']
+        && optStr(d, 'camo', 80)
+        && d.canViewAllFlights is bool
+        && optStr(d, 'avatarData', 250000)
+        && optStr(d, 'consent_version', 16)
+        && optStr(d, 'explicit_version', 16)
+        && optBool(d, 'loc_consent')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStaff(d) {
+      return d.keys().hasAll(['company_id', 'full_name', 'job_title', 'active', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['company_id', 'full_name', 'job_title', 'active', 'user_id', 'sort_order', 'createdAt', 'updatedAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.full_name is string && d.full_name.size() >= 1 && d.full_name.size() <= 120
+        && d.job_title in ['pilot', 'copilot', 'ground']
+        && d.active is bool
+        && optStr(d, 'user_id', 128)
+        && optNum(d, 'sort_order')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidDocument(d) {
+      return d.keys().hasAll(['company_id', 'scope', 'doc_type', 'file_name', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.keys().hasOnly(['company_id', 'scope', 'staff_id', 'doc_type', 'expires_on', 'file_name', 'file_mime', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.scope in ['company', 'staff']
+        && optStr(d, 'staff_id', 128)
+        && d.doc_type is string && d.doc_type.size() >= 1 && d.doc_type.size() <= 120
+        && optStr(d, 'expires_on', 32)
+        && d.file_name is string && d.file_name.size() >= 1 && d.file_name.size() <= 200
+        && optStr(d, 'file_mime', 120)
+        && d.file_data is string && d.file_data.size() >= 1 && d.file_data.size() <= 850000
+        && d.uploaded_by is string && d.uploaded_by.size() >= 1 && d.uploaded_by.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidBalloon(d) {
+      return d.keys().hasAll(['company_id', 'registration', 'total_hours', 'hours_since_100h', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'company_id', 'registration', 'total_hours', 'hours_since_100h',
+          'last_maint_date', 'annual_due', 'arc_start', 'temp_sensor_code',
+          'brand', 'model', 'fuel_tanks', 'burner_serial', 'insurance_start',
+          'camo', 'createdAt', 'updatedAt'
+        ])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.registration is string && d.registration.size() >= 1 && d.registration.size() <= 32
+        && d.total_hours is number && d.total_hours >= 0 && d.total_hours <= 100000
+        && d.hours_since_100h is number && d.hours_since_100h >= 0 && d.hours_since_100h <= 10000
+        && optStr(d, 'last_maint_date', 32)
+        && optStr(d, 'annual_due', 32)
+        && optStr(d, 'arc_start', 32)
+        && optStr(d, 'temp_sensor_code', 120)
+        && optStr(d, 'brand', 120)
+        && optStr(d, 'model', 120)
+        && optStr(d, 'fuel_tanks', 1000)
+        && optStr(d, 'burner_serial', 120)
+        && optStr(d, 'insurance_start', 32)
+        && optStr(d, 'camo', 80)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBalloonDoc(d) {
+      return d.keys().hasAll(['company_id', 'balloon_id', 'doc_type', 'file_name', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.keys().hasOnly(['company_id', 'balloon_id', 'doc_type', 'expires_on', 'file_name', 'file_mime', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.balloon_id is string && d.balloon_id.size() >= 1 && d.balloon_id.size() <= 128
+        && d.doc_type is string && d.doc_type.size() >= 1 && d.doc_type.size() <= 120
+        && optStr(d, 'expires_on', 32)
+        && d.file_name is string && d.file_name.size() >= 1 && d.file_name.size() <= 200
+        && optStr(d, 'file_mime', 120)
+        && d.file_data is string && d.file_data.size() >= 1 && d.file_data.size() <= 850000
+        && d.uploaded_by is string && d.uploaded_by.size() >= 1 && d.uploaded_by.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidMaintenanceLog(d) {
+      return d.keys().hasAll(['company_id', 'balloon_id', 'balloon_reg', 'work', 'kind', 'done_on', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['company_id', 'balloon_id', 'balloon_reg', 'work', 'kind', 'done_on', 'createdAt', 'updatedAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.balloon_id is string && d.balloon_id.size() >= 1 && d.balloon_id.size() <= 128
+        && d.balloon_reg is string && d.balloon_reg.size() >= 1 && d.balloon_reg.size() <= 32
+        && d.work is string && d.work.size() >= 1 && d.work.size() <= 500
+        && d.kind in ['preventive', 'corrective']
+        && d.done_on is string && d.done_on.size() >= 1 && d.done_on.size() <= 32
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidDutyLog(d) {
+      return d.keys().hasAll(['company_id', 'staff_id', 'log_date', 'status', 'duty_hours', 'flight_hours', 'createdAt'])
+        && d.keys().hasOnly(['company_id', 'staff_id', 'log_date', 'status', 'duty_hours', 'flight_hours', 'shift', 'createdAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.staff_id is string && d.staff_id.size() >= 1 && d.staff_id.size() <= 128
+        && d.log_date is string && d.log_date.size() == 10
+        && d.status in ['flew', 'leave', 'field_cancel', 'pre_cancel']
+        && d.duty_hours is number && d.duty_hours >= 0 && d.duty_hours <= 24
+        && d.flight_hours is number && d.flight_hours >= 0 && d.flight_hours <= 24
+        && optStr(d, 'shift', 40)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidTraining(d) {
+      return d.keys().hasAll(['company_id', 'title', 'trained_on', 'created_by', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['company_id', 'title', 'trained_on', 'trainer', 'notes', 'created_by', 'createdAt', 'updatedAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && d.trained_on is string && d.trained_on.size() == 10
+        && optStr(d, 'trainer', 120)
+        && optStr(d, 'notes', 2000)
+        && d.created_by is string && d.created_by.size() >= 1 && d.created_by.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidTrainingFile(d) {
+      return d.keys().hasAll(['company_id', 'training_id', 'file_name', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.keys().hasOnly(['company_id', 'training_id', 'file_name', 'file_mime', 'file_data', 'uploaded_by', 'createdAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.training_id is string && d.training_id.size() >= 1 && d.training_id.size() <= 128
+        && d.file_name is string && d.file_name.size() >= 1 && d.file_name.size() <= 200
+        && optStr(d, 'file_mime', 120)
+        && d.file_data is string && d.file_data.size() >= 1 && d.file_data.size() <= 850000
+        && d.uploaded_by is string && d.uploaded_by.size() >= 1 && d.uploaded_by.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidJoinRequest(d) {
+      return d.keys().hasAll(['user_id', 'username', 'full_name', 'company_id', 'company_name', 'status', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['user_id', 'username', 'full_name', 'company_id', 'company_name', 'status', 'consent_version', 'explicit_version', 'createdAt', 'updatedAt'])
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && d.username is string && d.username.size() >= 1 && d.username.size() <= 80
+        && d.full_name is string && d.full_name.size() >= 1 && d.full_name.size() <= 120
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.company_name is string && d.company_name.size() >= 1 && d.company_name.size() <= 120
+        && d.status in ['pending', 'approved', 'rejected']
+        && optStr(d, 'consent_version', 16)
+        && optStr(d, 'explicit_version', 16)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFlight(d) {
+      return d.keys().hasAll(['company_id', 'pilot_user', 'pilot_name', 'name', 'started_at', 'ended_at', 'duration_sec', 'distance_m', 'point_count', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly([
+          'company_id', 'pilot_user', 'pilot_name', 'balloon_reg', 'name',
+          'started_at', 'ended_at', 'duration_sec', 'max_alt', 'distance_m',
+          'point_count', 'sim', 'createdAt', 'updatedAt'
+        ])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.pilot_user is string && d.pilot_user.size() >= 1 && d.pilot_user.size() <= 128
+        && d.pilot_name is string && d.pilot_name.size() >= 1 && d.pilot_name.size() <= 120
+        && optStr(d, 'balloon_reg', 32)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 160
+        && d.started_at is string && d.started_at.size() >= 1 && d.started_at.size() <= 40
+        && d.ended_at is string && d.ended_at.size() >= 1 && d.ended_at.size() <= 40
+        && d.duration_sec is number && d.duration_sec >= 0 && d.duration_sec <= 86400
+        && optNum(d, 'max_alt')
+        && d.distance_m is number && d.distance_m >= 0 && d.distance_m <= 5000000
+        && d.point_count is number && d.point_count >= 0 && d.point_count <= 200000
+        && optBool(d, 'sim')
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidFlightFile(d) {
+      return d.keys().hasAll(['company_id', 'pilot_user', 'encoding', 'gpx_data', 'updatedAt'])
+        && d.keys().hasOnly(['company_id', 'pilot_user', 'encoding', 'gpx_data', 'updatedAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.pilot_user is string && d.pilot_user.size() >= 1 && d.pilot_user.size() <= 128
+        && d.encoding in ['gzip-b64', 'utf8']
+        && d.gpx_data is string && d.gpx_data.size() >= 1 && d.gpx_data.size() <= 900000
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidLivePos(d) {
+      return d.keys().hasAll(['user_id', 'company_id', 'name', 'lat', 'lon', 'updated_at'])
+        && d.keys().hasOnly(['user_id', 'company_id', 'name', 'lat', 'lon', 'alt', 'speed', 'heading', 'callsign', 'updated_at'])
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.lat is number && d.lat >= -90 && d.lat <= 90
+        && d.lon is number && d.lon >= -180 && d.lon <= 180
+        && optNum(d, 'alt')
+        && optNum(d, 'speed')
+        && optNum(d, 'heading')
+        && optStr(d, 'callsign', 32)
+        && d.updated_at is string && d.updated_at.size() >= 1 && d.updated_at.size() <= 40;
+    }
+
+    function isValidSlotStatus(d) {
+      return d.keys().hasAll(['data', 'updated_at'])
+        && d.keys().hasOnly(['data', 'sig', 'updated_at', 'source'])
+        && d.data is map
+        && optStr(d, 'sig', 2000)
+        && d.updated_at is string && d.updated_at.size() >= 1 && d.updated_at.size() <= 40
+        && optStr(d, 'source', 40);
+    }
+
+    function isValidPushToken(d) {
+      return d.keys().hasAll(['user_id', 'platform', 'slot_enabled', 'updatedAt'])
+        && d.keys().hasOnly(['user_id', 'company_id', 'platform', 'token', 'slot_enabled', 'slot_cfg', 'updatedAt'])
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && optStr(d, 'company_id', 128)
+        && d.platform in ['ios', 'android', 'web']
+        && optStr(d, 'token', 512)
+        && d.slot_enabled is bool
+        && (!('slot_cfg' in d) || d.slot_cfg is map)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidExam(d) {
+      return d.keys().hasAll(['company_id', 'title', 'pass_score', 'target_groups', 'active', 'questions', 'created_by', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['company_id', 'title', 'description', 'pass_score', 'duration_min', 'target_groups', 'active', 'questions', 'created_by', 'createdAt', 'updatedAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 200
+        && optStr(d, 'description', 1000)
+        && d.pass_score is number && d.pass_score >= 0 && d.pass_score <= 100
+        && optNum(d, 'duration_min')
+        && d.target_groups is list
+        && d.target_groups.size() >= 1
+        && d.target_groups.size() <= 3
+        && d.target_groups.hasOnly(['Pilot', 'Gözlemci Pilot', 'Yer Ekibi'])
+        && d.active is bool
+        && d.questions is list
+        && d.questions.size() >= 1
+        && d.questions.size() <= 100
+        && d.created_by is string && d.created_by.size() >= 1 && d.created_by.size() <= 128
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidExamMedia(d) {
+      return d.keys().hasAll(['company_id', 'exam_id', 'mime', 'data_url', 'created_by', 'createdAt'])
+        && d.keys().hasOnly(['company_id', 'exam_id', 'mime', 'data_url', 'created_by', 'createdAt'])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.exam_id is string && d.exam_id.size() >= 1 && d.exam_id.size() <= 128
+        && d.mime == 'image/jpeg'
+        && d.data_url is string && d.data_url.size() >= 1 && d.data_url.size() <= 500000
+        && d.created_by is string && d.created_by.size() >= 1 && d.created_by.size() <= 128
+        && d.createdAt is timestamp;
+    }
+
+    function isValidExamAttempt(d) {
+      return d.keys().hasAll([
+          'company_id', 'exam_id', 'exam_title', 'user_id', 'staff_name',
+          'staff_group', 'answers', 'correct_count', 'total_questions',
+          'score', 'pass_score', 'passed', 'submitted_at', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'company_id', 'exam_id', 'exam_title', 'user_id', 'staff_name',
+          'staff_group', 'answers', 'correct_count', 'total_questions',
+          'score', 'pass_score', 'passed', 'submitted_at', 'createdAt'
+        ])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.exam_id is string && d.exam_id.size() >= 1 && d.exam_id.size() <= 128
+        && d.exam_title is string && d.exam_title.size() >= 1 && d.exam_title.size() <= 200
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && d.staff_name is string && d.staff_name.size() >= 1 && d.staff_name.size() <= 120
+        && d.staff_group in ['Pilot', 'Gözlemci Pilot', 'Yer Ekibi', 'Yönetici']
+        && d.answers is list && d.answers.size() <= 100
+        && d.correct_count is number && d.correct_count >= 0 && d.correct_count <= 100
+        && d.total_questions is number && d.total_questions >= 1 && d.total_questions <= 100
+        && d.score is number && d.score >= 0 && d.score <= 100
+        && d.pass_score is number && d.pass_score >= 0 && d.pass_score <= 100
+        && d.passed is bool
+        && d.submitted_at is string && d.submitted_at.size() >= 1 && d.submitted_at.size() <= 40
+        && d.createdAt is timestamp;
+    }
+
+    function isValidErrorLog(d) {
+      return d.keys().hasAll([
+          'source', 'severity', 'title', 'message', 'user_id',
+          'platform', 'occurred_at', 'status', 'admin_note', 'resolved_at',
+          'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'source', 'severity', 'category', 'title', 'message', 'stack',
+          'route_tab', 'company_id', 'company_name', 'user_id', 'user_name',
+          'user_role', 'platform', 'app_version', 'device_info', 'occurred_at',
+          'status', 'admin_note', 'resolved_at', 'createdAt', 'updatedAt'
+        ])
+        && d.source in ['js_crash', 'firestore', 'api_slot', 'user_report']
+        && d.severity in ['critical', 'error', 'warning', 'info']
+        && optStr(d, 'category', 80)
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 1000
+        && optStr(d, 'stack', 4000)
+        && optStr(d, 'route_tab', 40)
+        && optStr(d, 'company_id', 128)
+        && optStr(d, 'company_name', 120)
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && optStr(d, 'user_name', 120)
+        && optStr(d, 'user_role', 40)
+        && d.platform in ['web', 'android', 'ios']
+        && optStr(d, 'app_version', 32)
+        && optStr(d, 'device_info', 260)
+        && d.occurred_at is string && d.occurred_at.size() >= 1 && d.occurred_at.size() <= 40
+        && d.status in ['open', 'investigating', 'resolved', 'ignored']
+        && d.admin_note is string && d.admin_note.size() <= 2000
+        && d.resolved_at is string && d.resolved_at.size() <= 40
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION RULES
+    // =========================================================================
+
+    match /companies/{companyId} {
+      allow get: if inCompany(companyId) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(companyId)
+        && !exists(/databases/$(database)/documents/companies/$(companyId))
+        && isValidCompany(incoming())
+        && incoming().keys().hasAll(['daily_slot_limit', 'annual_price', 'currency', 'billing_cycle', 'manager_uid', 'manager_name', 'status'])
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidCompany(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (isCompanyAdmin(companyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['logoData', 'kmlText', 'updatedAt']))
+          || (isFlightOrAdmin(companyId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['kmlText', 'updatedAt']))
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /company_directory/{companyId} {
+      // Minimal public company name list (zero PII, zero user IDs) for signup join dropdown
+      allow get, list: if true;
+      allow create: if isSuperAdmin()
+        && isValidId(companyId)
+        && !exists(/databases/$(database)/documents/company_directory/$(companyId))
+        && isValidCompanyDirectory(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidCompanyDirectory(incoming())
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /login_aliases/{aliasId} {
+      // Zero-PII single-document username lookup (list strictly locked to Super Admin)
+      allow get: if isValidId(aliasId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(aliasId)
+        && isValidLoginAlias(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(aliasId)
+        && isValidLoginAlias(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin() && isValidId(aliasId);
+    }
+
+    match /profiles/{userId} {
+      allow get: if isOwner(userId) || (hasProfile() && existing().company_id == myProfile().company_id) || isSuperAdmin();
+      allow list: if (hasProfile() && resource.data.company_id == myProfile().company_id) || isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isValidProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          // Platform Super Admin provisioning a new company manager
+          isSuperAdmin()
+          // Company admin or quality manager approving an employee join request
+          || (isCompanyAdmin(incoming().company_id)
+            && !exists(/databases/$(database)/documents/profiles/$(userId)))
+          || (isQualityOrAdmin(incoming().company_id)
+            && !exists(/databases/$(database)/documents/profiles/$(userId))
+            && incoming().role == 'staff'
+            && incoming().canViewAllFlights == false)
+        );
+      allow update: if isValidProfile(incoming())
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Self-update: strictly limited to avatar & KVKK consent fields (NO role/permission escalation)
+          (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().canViewAllFlights == existing().canViewAllFlights
+            && incoming().full_name == existing().full_name
+            && incoming().diff(existing()).affectedKeys().hasOnly(['avatarData', 'consent_version', 'explicit_version', 'loc_consent', 'updatedAt']))
+          // Company admin: can change role, canViewAllFlights, camo, full_name within their company
+          || isCompanyAdmin(existing().company_id)
+          // Quality manager: can update non-admin role (cannot assign admin or change canViewAllFlights)
+          || (isQualityOrAdmin(existing().company_id)
+            && existing().role != 'admin'
+            && incoming().role != 'admin'
+            && incoming().canViewAllFlights == existing().canViewAllFlights)
+          || isSuperAdmin()
+        );
+      allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /staff/{staffId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(staffId)
+        && isValidStaff(incoming())
+        && isDocMgr(incoming().company_id)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidStaff(incoming())
+        && (isDocMgr(existing().company_id) || isSuperAdmin())
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /documents/{docId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(docId)
+        && isValidDocument(incoming())
+        && isDocMgr(incoming().company_id)
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isDocMgr(existing().company_id) || isSuperAdmin();
+    }
+
+    match /balloons/{balloonId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(balloonId)
+        && isValidBalloon(incoming())
+        && isBalloonMgr(incoming().company_id)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidBalloon(incoming())
+        && isBalloonMgr(existing().company_id)
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isBalloonMgr(existing().company_id) || isSuperAdmin();
+    }
+
+    match /balloon_docs/{docId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(docId)
+        && isValidBalloonDoc(incoming())
+        && isBalloonMgr(incoming().company_id)
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isBalloonMgr(existing().company_id) || isSuperAdmin();
+    }
+
+    match /maintenance_logs/{logId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isValidMaintenanceLog(incoming())
+        && isBalloonMgr(incoming().company_id)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidMaintenanceLog(incoming())
+        && isBalloonMgr(existing().company_id)
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isBalloonMgr(existing().company_id) || isSuperAdmin();
+    }
+
+    match /duty_logs/{logId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(logId)
+        && isValidDutyLog(incoming())
+        && isFlightOrAdmin(incoming().company_id)
+        && incoming().createdAt == request.time;
+      allow update: if isValidDutyLog(incoming())
+        && isFlightOrAdmin(existing().company_id)
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isFlightOrAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /trainings/{trainingId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(trainingId)
+        && isValidTraining(incoming())
+        && isQualityOrAdmin(incoming().company_id)
+        && incoming().created_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidTraining(incoming())
+        && isQualityOrAdmin(existing().company_id)
+        && incoming().company_id == existing().company_id
+        && incoming().created_by == existing().created_by
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isQualityOrAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /training_files/{fileId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(fileId)
+        && isValidTrainingFile(incoming())
+        && isQualityOrAdmin(incoming().company_id)
+        && incoming().uploaded_by == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isQualityOrAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /join_requests/{reqId} {
+      allow get: if isSignedIn() && (existing().user_id == request.auth.uid || isQualityOrAdmin(existing().company_id) || isSuperAdmin());
+      allow list: if isSignedIn() && (resource.data.user_id == request.auth.uid || isQualityOrAdmin(resource.data.company_id) || isSuperAdmin());
+      allow create: if isSignedIn()
+        && isValidId(reqId)
+        && isValidJoinRequest(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isQualityOrAdmin(existing().company_id)
+        && isValidJoinRequest(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().company_id == existing().company_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSignedIn() && (isQualityOrAdmin(existing().company_id) || isOwner(existing().user_id) || isSuperAdmin());
+    }
+
+    match /flights/{flightId} {
+      allow get: if isSignedIn() && (
+        existing().pilot_user == request.auth.uid
+        || canViewCompanyFlights(existing().company_id)
+        || isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.pilot_user == request.auth.uid
+        || canViewCompanyFlights(resource.data.company_id)
+        || isSuperAdmin()
+      );
+      allow create: if isValidId(flightId)
+        && isValidFlight(incoming())
+        && inCompany(incoming().company_id)
+        && incoming().pilot_user == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidFlight(incoming())
+        && incoming().company_id == existing().company_id
+        && incoming().pilot_user == existing().pilot_user
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().pilot_user == request.auth.uid || isCompanyAdmin(existing().company_id));
+      allow delete: if isSignedIn() && (
+        existing().pilot_user == request.auth.uid
+        || isCompanyAdmin(existing().company_id)
+        || isSuperAdmin()
+      );
+    }
+
+    match /flight_files/{flightId} {
+      allow get: if isSignedIn() && (
+        existing().pilot_user == request.auth.uid
+        || canViewCompanyFlights(existing().company_id)
+        || isSuperAdmin()
+      );
+      allow list: if false;
+      allow create: if isValidId(flightId)
+        && isValidFlightFile(incoming())
+        && inCompany(incoming().company_id)
+        && incoming().pilot_user == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidFlightFile(incoming())
+        && incoming().company_id == existing().company_id
+        && incoming().pilot_user == existing().pilot_user
+        && incoming().updatedAt == request.time
+        && (existing().pilot_user == request.auth.uid || isCompanyAdmin(existing().company_id));
+      allow delete: if isSignedIn() && (
+        existing().pilot_user == request.auth.uid
+        || isCompanyAdmin(existing().company_id)
+        || isSuperAdmin()
+      );
+    }
+
+    match /live_pos/{userId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create, update: if isOwner(userId)
+        && isValidLivePos(incoming())
+        && inCompany(incoming().company_id)
+        && incoming().user_id == request.auth.uid;
+      allow delete: if isOwner(userId) || isCompanyAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /slot_status/{docId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && isValidId(docId)
+        && isValidSlotStatus(incoming())
+        && (hasProfile() || isSuperAdmin());
+      allow delete: if isSuperAdmin();
+    }
+
+    match /push_tokens/{tokenId} {
+      allow get: if isOwner(tokenId) || isSuperAdmin();
+      allow list: if isSuperAdmin();
+      allow create, update: if isOwner(tokenId)
+        && isValidPushToken(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(tokenId) || isSuperAdmin();
+    }
+
+    match /exams/{examId} {
+      allow get, list: if inCompany(existing().company_id) || isSuperAdmin();
+      allow create: if isValidId(examId)
+        && isValidExam(incoming())
+        && isQualityOrAdmin(incoming().company_id)
+        && incoming().created_by == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidExam(incoming())
+        && isQualityOrAdmin(existing().company_id)
+        && incoming().company_id == existing().company_id
+        && incoming().created_by == existing().created_by
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isQualityOrAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /exam_media/{mediaId} {
+      allow get: if inCompany(existing().company_id) || isSuperAdmin();
+      allow list: if inCompany(resource.data.company_id) || isSuperAdmin();
+      allow create: if isValidId(mediaId)
+        && isValidExamMedia(incoming())
+        && isQualityOrAdmin(incoming().company_id)
+        && incoming().created_by == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isQualityOrAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /exam_attempts/{attemptId} {
+      allow get: if isSignedIn() && (
+        existing().user_id == request.auth.uid
+        || isQualityOrAdmin(existing().company_id)
+        || isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.user_id == request.auth.uid
+        || isQualityOrAdmin(resource.data.company_id)
+        || isSuperAdmin()
+      );
+      allow create: if isValidId(attemptId)
+        && isValidExamAttempt(incoming())
+        && inCompany(incoming().company_id)
+        && incoming().user_id == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
+    }
+
+    match /error_logs/{logId} {
+      allow get: if isSuperAdmin() && isValidId(logId);
+      allow list: if isSuperAdmin();
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidErrorLog(incoming())
+        && incoming().user_id == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().admin_note == ''
+        && incoming().resolved_at == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(logId)
+        && isValidErrorLog(incoming())
+        && incoming().user_id == existing().user_id
+        && incoming().source == existing().source
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'admin_note', 'resolved_at', 'updatedAt']);
+      allow delete: if isSuperAdmin() && isValidId(logId);
+    }
+  }
+}

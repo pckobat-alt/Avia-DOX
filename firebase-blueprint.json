@@ -1,0 +1,479 @@
+{
+  "entities": {
+    "Company": {
+      "title": "Company",
+      "description": "Hot air balloon operator company record with daily flying slot quota and annual licensing",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "logoData": { "type": "string", "maxLength": 350000 },
+        "kmlText": { "type": "string", "maxLength": 700000 },
+        "daily_slot_limit": { "type": "number", "description": "Maximum balloons flying per day (slot count)" },
+        "annual_price": { "type": "number", "description": "Manually set annual subscription fee" },
+        "currency": { "type": "string", "enum": ["TRY", "EUR", "USD"] },
+        "billing_cycle": { "type": "string", "enum": ["yearly"] },
+        "manager_uid": { "type": "string", "maxLength": 128 },
+        "manager_name": { "type": "string", "maxLength": 120 },
+        "manager_username": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdBy", "createdAt", "updatedAt"]
+    },
+    "CompanyDirectory": {
+      "title": "CompanyDirectory",
+      "description": "Public directory of company names for signup join requests",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "createdAt"]
+    },
+    "LoginAlias": {
+      "title": "LoginAlias",
+      "description": "Non-PII username to opaque internal Firebase Auth key mapping managed by Platform Super Admin",
+      "type": "object",
+      "properties": {
+        "auth_key": { "type": "string", "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["auth_key", "active", "updatedAt"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "Authenticated user profile and company role/permissions",
+      "type": "object",
+      "properties": {
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "username": { "type": "string", "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 160 },
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "role": { "type": "string", "enum": ["admin", "flight_mgr", "ground_mgr", "quality_mgr", "camo_admin", "staff"] },
+        "camo": { "type": "string", "maxLength": 80 },
+        "canViewAllFlights": { "type": "boolean" },
+        "avatarData": { "type": "string", "maxLength": 250000 },
+        "consent_version": { "type": "string", "maxLength": 16 },
+        "explicit_version": { "type": "string", "maxLength": 16 },
+        "loc_consent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["full_name", "company_id", "role", "canViewAllFlights", "createdAt", "updatedAt"]
+    },
+    "Staff": {
+      "title": "Staff",
+      "description": "Company personnel record (Pilot, Gözlemci Pilot, Yer Ekibi)",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "job_title": { "type": "string", "enum": ["pilot", "copilot", "ground"] },
+        "active": { "type": "boolean" },
+        "user_id": { "type": "string", "maxLength": 128 },
+        "sort_order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "full_name", "job_title", "active", "createdAt", "updatedAt"]
+    },
+    "Document": {
+      "title": "Document",
+      "description": "Company or staff compliance document",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["company", "staff"] },
+        "staff_id": { "type": "string", "maxLength": 128 },
+        "doc_type": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "expires_on": { "type": "string", "maxLength": 32 },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "file_mime": { "type": "string", "maxLength": 120 },
+        "file_data": { "type": "string", "maxLength": 850000 },
+        "uploaded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "scope", "doc_type", "file_name", "file_data", "uploaded_by", "createdAt"]
+    },
+    "Balloon": {
+      "title": "Balloon",
+      "description": "Hot air balloon airframe and maintenance counters",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "registration": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "total_hours": { "type": "number" },
+        "hours_since_100h": { "type": "number" },
+        "last_maint_date": { "type": "string", "maxLength": 32 },
+        "annual_due": { "type": "string", "maxLength": 32 },
+        "arc_start": { "type": "string", "maxLength": 32 },
+        "temp_sensor_code": { "type": "string", "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "fuel_tanks": { "type": "string", "maxLength": 1000 },
+        "burner_serial": { "type": "string", "maxLength": 120 },
+        "insurance_start": { "type": "string", "maxLength": 32 },
+        "camo": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "registration", "total_hours", "hours_since_100h", "createdAt", "updatedAt"]
+    },
+    "BalloonDoc": {
+      "title": "BalloonDoc",
+      "description": "Balloon-specific certificate or inspection file",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "balloon_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "doc_type": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "expires_on": { "type": "string", "maxLength": 32 },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "file_mime": { "type": "string", "maxLength": 120 },
+        "file_data": { "type": "string", "maxLength": 850000 },
+        "uploaded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "balloon_id", "doc_type", "file_name", "file_data", "uploaded_by", "createdAt"]
+    },
+    "MaintenanceLog": {
+      "title": "MaintenanceLog",
+      "description": "Balloon maintenance history entry",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "balloon_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "balloon_reg": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "work": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "kind": { "type": "string", "enum": ["preventive", "corrective"] },
+        "done_on": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "balloon_id", "balloon_reg", "work", "kind", "done_on", "createdAt", "updatedAt"]
+    },
+    "DutyLog": {
+      "title": "DutyLog",
+      "description": "Pilot daily flight and duty schedule record",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staff_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "log_date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "status": { "type": "string", "enum": ["flew", "leave", "field_cancel", "pre_cancel"] },
+        "duty_hours": { "type": "number" },
+        "flight_hours": { "type": "number" },
+        "shift": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "staff_id", "log_date", "status", "duty_hours", "flight_hours", "createdAt"]
+    },
+    "Training": {
+      "title": "Training",
+      "description": "Company training session record",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "trained_on": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "trainer": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "title", "trained_on", "created_by", "createdAt", "updatedAt"]
+    },
+    "TrainingFile": {
+      "title": "TrainingFile",
+      "description": "Attachment for a company training session",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "training_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "file_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "file_mime": { "type": "string", "maxLength": 120 },
+        "file_data": { "type": "string", "maxLength": 850000 },
+        "uploaded_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "training_id", "file_name", "file_data", "uploaded_by", "createdAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Employee signup request awaiting company manager approval",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "full_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "company_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "consent_version": { "type": "string", "maxLength": 16 },
+        "explicit_version": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "username", "full_name", "company_id", "company_name", "status", "createdAt", "updatedAt"]
+    },
+    "Flight": {
+      "title": "Flight",
+      "description": "GPX flight log metadata entry",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pilot_user": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pilot_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "balloon_reg": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "started_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "ended_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "duration_sec": { "type": "number" },
+        "max_alt": { "type": "number" },
+        "distance_m": { "type": "number" },
+        "point_count": { "type": "number" },
+        "sim": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "pilot_user", "pilot_name", "name", "started_at", "ended_at", "duration_sec", "distance_m", "point_count", "createdAt", "updatedAt"]
+    },
+    "FlightFile": {
+      "title": "FlightFile",
+      "description": "Compressed or raw GPX track payload for a flight log",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "pilot_user": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "encoding": { "type": "string", "enum": ["gzip-b64", "utf8"] },
+        "gpx_data": { "type": "string", "minLength": 1, "maxLength": 900000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "pilot_user", "encoding", "gpx_data", "updatedAt"]
+    },
+    "LivePos": {
+      "title": "LivePos",
+      "description": "Live balloon GPS telemetry broadcast during active flight",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "lat": { "type": "number" },
+        "lon": { "type": "number" },
+        "alt": { "type": "number" },
+        "speed": { "type": "number" },
+        "heading": { "type": "number" },
+        "callsign": { "type": "string", "maxLength": 32 },
+        "updated_at": { "type": "string", "minLength": 1, "maxLength": 40 }
+      },
+      "required": ["user_id", "company_id", "name", "lat", "lon", "updated_at"]
+    },
+    "SlotStatus": {
+      "title": "SlotStatus",
+      "description": "Latest Cappadocia Slot Center status and METAR/TAF snapshot",
+      "type": "object",
+      "properties": {
+        "data": { "type": "object" },
+        "sig": { "type": "string", "maxLength": 2000 },
+        "updated_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "source": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["data", "updated_at"]
+    },
+    "PushToken": {
+      "title": "PushToken",
+      "description": "Device FCM/APNs push registration and Slot schedule settings",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "company_id": { "type": "string", "maxLength": 128 },
+        "platform": { "type": "string", "enum": ["ios", "android", "web"] },
+        "token": { "type": "string", "maxLength": 512 },
+        "slot_enabled": { "type": "boolean" },
+        "slot_cfg": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "platform", "slot_enabled", "updatedAt"]
+    },
+    "Exam": {
+      "title": "Exam",
+      "description": "Company online multiple-choice exam with optional JPG media and 3 target groups",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "pass_score": { "type": "number" },
+        "duration_min": { "type": "number" },
+        "target_groups": { "type": "array" },
+        "active": { "type": "boolean" },
+        "questions": { "type": "array" },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "title", "pass_score", "target_groups", "active", "questions", "created_by", "createdAt", "updatedAt"]
+    },
+    "ExamMedia": {
+      "title": "ExamMedia",
+      "description": "Compressed JPG image attached to an exam question or choice",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "exam_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "mime": { "type": "string", "enum": ["image/jpeg"] },
+        "data_url": { "type": "string", "minLength": 1, "maxLength": 500000 },
+        "created_by": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "exam_id", "mime", "data_url", "created_by", "createdAt"]
+    },
+    "ExamAttempt": {
+      "title": "ExamAttempt",
+      "description": "Completed online exam attempt and locked score/pass-fail result",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "exam_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "exam_title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "staff_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "staff_group": { "type": "string", "enum": ["Pilot", "Gözlemci Pilot", "Yer Ekibi", "Yönetici"] },
+        "answers": { "type": "array" },
+        "correct_count": { "type": "number" },
+        "total_questions": { "type": "number" },
+        "score": { "type": "number" },
+        "pass_score": { "type": "number" },
+        "passed": { "type": "boolean" },
+        "submitted_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "exam_id", "exam_title", "user_id", "staff_name", "staff_group", "answers", "correct_count", "total_questions", "score", "pass_score", "passed", "submitted_at", "createdAt"]
+    },
+    "ErrorLog": {
+      "title": "ErrorLog",
+      "description": "Centralized application crash log, Firestore/API error event, or user-submitted issue report readable only by Platform Super Admins",
+      "type": "object",
+      "properties": {
+        "source": { "type": "string", "enum": ["js_crash", "firestore", "api_slot", "user_report"] },
+        "severity": { "type": "string", "enum": ["critical", "error", "warning", "info"] },
+        "category": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "stack": { "type": "string", "maxLength": 4000 },
+        "route_tab": { "type": "string", "maxLength": 40 },
+        "company_id": { "type": "string", "maxLength": 128 },
+        "company_name": { "type": "string", "maxLength": 120 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_name": { "type": "string", "maxLength": 120 },
+        "user_role": { "type": "string", "maxLength": 40 },
+        "platform": { "type": "string", "enum": ["web", "android", "ios"] },
+        "app_version": { "type": "string", "maxLength": 32 },
+        "device_info": { "type": "string", "maxLength": 260 },
+        "occurred_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "status": { "type": "string", "enum": ["open", "investigating", "resolved", "ignored"] },
+        "admin_note": { "type": "string", "maxLength": 2000 },
+        "resolved_at": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["source", "severity", "title", "message", "user_id", "platform", "occurred_at", "status", "admin_note", "resolved_at", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/companies/{companyId}": {
+      "schema": { "$ref": "#/entities/Company" },
+      "description": "Company configuration, logo, and shared NOTAM KML"
+    },
+    "/company_directory/{companyId}": {
+      "schema": { "$ref": "#/entities/CompanyDirectory" },
+      "description": "Minimal company name listing for signup join dropdown"
+    },
+    "/login_aliases/{aliasId}": {
+      "schema": { "$ref": "#/entities/LoginAlias" },
+      "description": "Single-document username lookup mapping to opaque internal auth key (zero PII, list restricted to Super Admin)"
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "User profile, role, company membership, and canViewAllFlights permission"
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/Staff" },
+      "description": "Company personnel records (Pilot, Gözlemci Pilot, Yer Ekibi)"
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/Document" },
+      "description": "Company and personnel compliance documents"
+    },
+    "/balloons/{balloonId}": {
+      "schema": { "$ref": "#/entities/Balloon" },
+      "description": "Company balloon fleet and maintenance counters"
+    },
+    "/balloon_docs/{docId}": {
+      "schema": { "$ref": "#/entities/BalloonDoc" },
+      "description": "Balloon airworthiness and inspection documents"
+    },
+    "/maintenance_logs/{logId}": {
+      "schema": { "$ref": "#/entities/MaintenanceLog" },
+      "description": "Preventive and corrective balloon maintenance logs"
+    },
+    "/duty_logs/{logId}": {
+      "schema": { "$ref": "#/entities/DutyLog" },
+      "description": "Pilot daily flight and duty schedule logs"
+    },
+    "/trainings/{trainingId}": {
+      "schema": { "$ref": "#/entities/Training" },
+      "description": "Company training sessions"
+    },
+    "/training_files/{fileId}": {
+      "schema": { "$ref": "#/entities/TrainingFile" },
+      "description": "Attachments for training sessions"
+    },
+    "/join_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/JoinRequest" },
+      "description": "Pending user requests to join a company"
+    },
+    "/flights/{flightId}": {
+      "schema": { "$ref": "#/entities/Flight" },
+      "description": "GPX flight log metadata records"
+    },
+    "/flight_files/{flightId}": {
+      "schema": { "$ref": "#/entities/FlightFile" },
+      "description": "GPX payload documents linked 1-to-1 with flights"
+    },
+    "/live_pos/{userId}": {
+      "schema": { "$ref": "#/entities/LivePos" },
+      "description": "Real-time balloon position sharing during active flights"
+    },
+    "/slot_status/{docId}": {
+      "schema": { "$ref": "#/entities/SlotStatus" },
+      "description": "Latest Cappadocia Slot Center flag status and METAR/TAF"
+    },
+    "/push_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/PushToken" },
+      "description": "FCM/APNs push tokens and Slot schedule preferences"
+    },
+    "/exams/{examId}": {
+      "schema": { "$ref": "#/entities/Exam" },
+      "description": "Online exams created by company admins for Pilot, Gözlemci Pilot, and Yer Ekibi"
+    },
+    "/exam_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/ExamMedia" },
+      "description": "Compressed JPG images for exam questions and options"
+    },
+    "/exam_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/ExamAttempt" },
+      "description": "Immutable completed exam submissions and scores"
+    },
+    "/error_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ErrorLog" },
+      "description": "Application crashes, Firestore/API error logs, and user issue reports (read/update/delete strictly restricted to verified Platform Super Admins)"
+    }
+  }
+}
