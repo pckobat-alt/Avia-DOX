@@ -326,8 +326,12 @@ const AVANN = (() => {
 
   function matchesUserForPanel(ann, profile, staffRec, companyId) {
     if (!ann || !isActiveAndValid(ann)) return false;
-    const role = (profile && profile.role) || "staff";
-    const isMgrRole = role !== "staff";
+    const rawRoles = [];
+    if (profile && Array.isArray(profile.roles)) rawRoles.push(...profile.roles);
+    if (profile && profile.role) rawRoles.push(profile.role);
+    const roles = [...new Set(rawRoles.filter(Boolean))];
+    if (!roles.length) roles.push("staff");
+    const isMgrRole = roles.some(r => r !== "staff");
 
     if (ann.scope === "platform") {
       if (!isMgrRole) return false;
@@ -339,13 +343,13 @@ const AVANN = (() => {
       if (ann.company_id !== companyId) return false;
       const g = ann.target_group || "all";
       if (g === "all") return true;
-      if (role === "admin") return true;
+      if (roles.includes("admin")) return true;
       if (profile && ann.created_by && ann.created_by === profile.id) return true;
       const sr = (staffRec && staffRec.r) || "";
-      if (g === "pilot_group") return sr === "Pilot" || sr === "Gözlemci Pilot" || sr === "Co-Pilot" || role === "flight_mgr";
-      if (g === "pilot") return sr === "Pilot" || role === "flight_mgr";
-      if (g === "copilot") return sr === "Gözlemci Pilot" || sr === "Co-Pilot" || role === "flight_mgr";
-      if (g === "ground") return sr === "Yer Ekibi" || role === "ground_mgr";
+      if (g === "pilot_group") return sr === "Pilot" || sr === "Gözlemci Pilot" || sr === "Co-Pilot" || roles.includes("flight_mgr");
+      if (g === "pilot") return sr === "Pilot" || roles.includes("flight_mgr");
+      if (g === "copilot") return sr === "Gözlemci Pilot" || sr === "Co-Pilot" || roles.includes("flight_mgr");
+      if (g === "ground") return sr === "Yer Ekibi" || roles.includes("ground_mgr");
     }
     return false;
   }
@@ -567,6 +571,7 @@ const AVANN = (() => {
       await AVDB.savePushToken(ctx.uid, {
         company_id: ctx.coId,
         role: ctx.role || "staff",
+        roles: Array.isArray(ctx.roles) && ctx.roles.length ? ctx.roles : [ctx.role || "staff"],
         staff_group: ctx.staffGroup || "",
         platform: plat,
         token: token || "",

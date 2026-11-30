@@ -120,6 +120,20 @@ button:disabled{opacity:.6;cursor:wait}
 .u-perm-row{display:flex;align-items:flex-start;gap:9px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--bg);font-size:13px;cursor:pointer;line-height:1.35}
 .u-perm-row input{width:auto;margin:2px 0 0;padding:0;transform:scale(1.15);flex:none}
 .u-perm-note{margin-top:6px;font-size:12px}
+.u-badges{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.badge.pr{background:var(--pr)}
+.u-sec-lbl{font-size:12px;font-weight:700;color:var(--mu);margin:10px 0 6px;letter-spacing:.2px}
+.u-role-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+@media (max-width:460px){.u-role-grid{grid-template-columns:1fr}}
+.u-role-chip{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:10px;border:1px solid var(--bd);background:var(--bg);font-size:13px;font-weight:600;cursor:pointer;line-height:1.25;user-select:none}
+.u-role-chip.on{border-color:var(--pr);background:rgba(42,115,217,.12)}
+.u-role-chip.dis{opacity:.65;cursor:not-allowed}
+.u-role-chip input{width:auto;margin:0;padding:0;transform:scale(1.1);flex:none;accent-color:var(--pr)}
+.u-op-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.u-op-row select{flex:1;min-width:190px;margin:0;padding:10px 12px;font-size:13px}
+.pl-self-banner{border-color:var(--pr);background:rgba(42,115,217,.06)}
+.pl-self-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.pl-self-acts button{flex:1;min-width:180px;margin:0;padding:10px 12px;font-size:13px}
 
 /* Online Sınav modülü */
 .ex-wrap{margin-top:10px;width:100%;max-width:100%}
@@ -553,3 +567,59 @@ button:disabled{opacity:.6;cursor:wait}
 .ann-st-co,.ann-st-role{color:var(--mu);font-weight:500}
 .ann-st-time{color:var(--mu);font-size:12px}
 .ann-stats-empty{padding:14px;font-size:13px;color:var(--mu)}
+
+/* Çizelge Çalıştı işareti & Yönetici kullanıcı adı / şifre yönetimi */
+.gt-chk{color:var(--ok);font-weight:800;font-size:14px;line-height:1}
+.u-cred-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:4px 0 3px}
+.u-cred-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--bd);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:600;color:var(--tx)}
+.u-cred-chip.is-muted{color:var(--mu);font-family:inherit;font-weight:500}
+.u-auth-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:var(--bg);border:1px solid var(--bd);font-size:11.5px;font-weight:600;color:var(--mu)}
+.u-auth-chip.is-google{border-color:rgba(66,133,244,.35);color:var(--pr);background:rgba(66,133,244,.08)}
+.u-pw-btn{width:auto!important;margin:0!important;padding:8px 12px!important;font-size:13px!important;white-space:nowrap}
+.u-pw-box{margin-top:10px;padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--bd)}
+.u-pw-note{padding:9px 11px;border-radius:8px;background:var(--card);border:1px solid var(--bd);font-size:12.5px;line-height:1.45;margin-bottom:10px;color:var(--tx)}
+.u-pw-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+.u-pw-acts button{flex:1;min-width:130px;margin:0}
+.u-pw-res{margin:10px 0 4px;padding:12px 14px;border-radius:12px;background:var(--bg);border:1.5px solid var(--ok)}
+.u-pw-kv{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--bd);font-size:13.5px}
+.u-pw-kv code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13.5px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--card);border:1px solid var(--bd);user-select:all}
+.btn-del-staff{width:auto!important;margin:0!important;padding:8px 13px!important;font-size:13px!important;font-weight:700!important;background:var(--er)!important;color:#fff!important;border:1px solid var(--er)!important;border-radius:10px;white-space:nowrap;cursor:pointer}
+.btn-del-staff:hover{filter:brightness(1.06)}
+
+/* Denetim Kaydı (Audit Log) */
+.audit-head-acts{display:flex;gap:8px;flex-wrap:wrap}
+.audit-head-acts button{width:auto;margin:0;padding:7px 12px;font-size:13px;white-space:nowrap}
+.audit-stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.audit-stat-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:8px;background:var(--bg);border:1px solid var(--bd);font-size:12.5px;color:var(--mu);font-variant-numeric:tabular-nums}
+.audit-stat-pill b{color:var(--tx)}
+.audit-stat-pill.is-del{border-color:rgba(201,42,42,.28);background:rgba(201,42,42,.06)}
+.audit-stat-pill.is-del b{color:var(--er)}
+.audit-bar{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 10px}
+.audit-bar input{flex:1;min-width:190px;margin:0}
+.audit-bar select{width:auto;min-width:170px;margin:0}
+.audit-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--bd);border-radius:10px;background:var(--bg)}
+.audit-table{width:100%;border-collapse:collapse;font-size:13.5px;line-height:1.4}
+.audit-table th{text-align:left;padding:9px 12px;font-size:12px;font-weight:600;color:var(--mu);border-bottom:1px solid var(--bd);white-space:nowrap;background:var(--card)}
+.audit-table td{padding:10px 12px;color:var(--tx);border-bottom:1px solid var(--bd);vertical-align:top}
+.audit-table tbody tr:last-child td{border-bottom:0}
+.audit-table tbody tr:hover{background:rgba(128,128,128,.05)}
+.audit-col-time{white-space:nowrap;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--mu);font-variant-numeric:tabular-nums}
+.audit-primary{font-weight:600;color:var(--tx)}
+.audit-sub{font-size:12px;color:var(--mu);margin-top:2px}
+.audit-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:7px;font-size:12px;font-weight:700;white-space:nowrap}
+.audit-badge.is-del{background:rgba(201,42,42,.12);color:var(--er);border:1px solid rgba(201,42,42,.3)}
+.audit-badge.is-warn{background:rgba(217,119,6,.12);color:#b45309;border:1px solid rgba(217,119,6,.3)}
+:root[data-theme="dark"] .audit-badge.is-warn{color:#fbbf24;background:rgba(251,191,36,.14);border-color:rgba(251,191,36,.32)}
+.audit-badge.is-muted{background:var(--card);color:var(--mu);border:1px solid var(--bd)}
+.audit-mobile-list{display:none}
+.audit-m-item{border-top:1px solid var(--bd);padding:11px 2px}
+.audit-m-item:first-child{border-top:0}
+.audit-m-row{font-size:13.5px;margin-top:3px;line-height:1.4}
+@media (max-width:720px){
+  .audit-table-wrap{display:none}
+  .audit-mobile-list{display:block}
+  .audit-bar select{width:100%}
+}
+
+
+

@@ -74,7 +74,14 @@ AVIADOX_LANG.add("en", {
   "Bu çalışma saati kaydı silinsin mi?": "Delete this duty hours log?",
   ": bu hafta 6 gün doldu, artık uçamaz": ": 6 days reached this week, cannot fly anymore",
   "Uyarı:": "Warning:",
-  "Kural: haftada en fazla 6 gün. Alana gidilen iptal günü de uçtu sayılır. 5. günde uyarı verilir. Bir gün önceden iptal (❌) günü sayacı sıfırlar.": "Rule: at most 6 days per week. A cancelled day where the crew went to the field also counts as flown. A warning is given on day 5. A day cancelled in advance (❌) resets the counter."
+  "Kural: haftada en fazla 6 gün. Alana gidilen iptal günü de uçtu sayılır. 5. günde uyarı verilir. Bir gün önceden iptal (❌) günü sayacı sıfırlar.": "Rule: at most 6 days per week. A cancelled day where the crew went to the field also counts as flown. A warning is given on day 5. A day cancelled in advance (❌) resets the counter.",
+  "Kural: haftada en fazla 6 gün. Uçuş girilen günler ile alana gidilen iptal günleri sayılır; uçuşsuz çalışma saati bu sayacı artırmaz. 5. günde uyarı verilir. Bir gün önceden iptal (❌) günü sayacı sıfırlar.": "Rule: at most 6 days per week. Days with flight hours and field cancellations count; standalone duty hours without a flight do not increase this counter. A warning is given on day 5. A day cancelled in advance (❌) resets the counter.",
+  "✓ Uçuş nedeniyle çalıştı (çalışma saati girilmedi)": "✓ Worked via flight (no duty hours entered)",
+  "✓ Uçuş nedeniyle çalıştı (çalışma saati girilmedi) · ": "✓ Worked via flight (no duty hours entered) · ",
+  "Uçuş nedeniyle çalıştı — çalışma saati girmek için dokun": "Worked via flight — tap to enter duty hours",
+  "Uçuş nedeniyle çalıştı": "Worked via flight",
+  "Saat ekle": "Add hours",
+  " · uçuş var (1 görev günü)": " · flight logged (1 duty day)"
 }, [
   [/: haftalık 6 gün limiti aşıldı \((\d+) gün\)/g, ": weekly 6-day limit exceeded ($1 days)"],
   [/ bu hafta (\d+)\. gününe girecek\. Haftalık 6 gün limiti aşılıyor, yine de kaydedilsin mi\?/g, " will reach day $1 this week. The weekly 6-day limit would be exceeded. Save anyway?"],

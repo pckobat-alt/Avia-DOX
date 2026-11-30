@@ -364,7 +364,22 @@ function fsVal(v) {
   if ('booleanValue' in v) return v.booleanValue;
   if ('integerValue' in v) return Number(v.integerValue);
   if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('arrayValue' in v) {
+    const vals = v.arrayValue && Array.isArray(v.arrayValue.values) ? v.arrayValue.values : [];
+    return vals.map(fsVal);
+  }
   return null;
+}
+
+function rolesOf(role, rolesArr) {
+  const out = [];
+  if (Array.isArray(rolesArr)) {
+    for (const r of rolesArr) {
+      if (typeof r === 'string' && r && !out.includes(r)) out.push(r);
+    }
+  }
+  if (typeof role === 'string' && role && !out.includes(role)) out.push(role);
+  return out.length ? out : ['staff'];
 }
 
 function tokenMatchesAnnouncement(tokDoc, payload, senderUid) {
@@ -373,9 +388,12 @@ function tokenMatchesAnnouncement(tokDoc, payload, senderUid) {
   if (tokDoc.user_id === senderUid) return false;
   if (tokDoc.announcements_enabled === false) return false;
 
+  const rList = rolesOf(tokDoc.role, tokDoc.roles);
+  const hasAny = (arr) => rList.some((r) => arr.includes(r));
+
   if (payload.scope === 'platform') {
     const mgrRoles = ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin'];
-    if (!mgrRoles.includes(tokDoc.role)) return false;
+    if (!hasAny(mgrRoles)) return false;
     if (payload.targetAllCompanies) return true;
     return Array.isArray(payload.targetCompanyIds) && payload.targetCompanyIds.includes(tokDoc.company_id);
   }
@@ -383,12 +401,12 @@ function tokenMatchesAnnouncement(tokDoc, payload, senderUid) {
   if (tokDoc.company_id !== payload.companyId) return false;
   const g = payload.targetGroup || 'all';
   if (g === 'all') return true;
-  if (tokDoc.role === 'admin') return true;
+  if (rList.includes('admin')) return true;
   const sg = String(tokDoc.staff_group || '');
-  if (g === 'pilot_group') return sg === 'Pilot' || sg === 'Gözlemci Pilot' || tokDoc.role === 'flight_mgr';
-  if (g === 'pilot') return sg === 'Pilot' || tokDoc.role === 'flight_mgr';
-  if (g === 'copilot') return sg === 'Gözlemci Pilot' || tokDoc.role === 'flight_mgr';
-  if (g === 'ground') return sg === 'Yer Ekibi' || tokDoc.role === 'ground_mgr';
+  if (g === 'pilot_group') return sg === 'Pilot' || sg === 'Gözlemci Pilot' || rList.includes('flight_mgr');
+  if (g === 'pilot') return sg === 'Pilot' || rList.includes('flight_mgr');
+  if (g === 'copilot') return sg === 'Gözlemci Pilot' || rList.includes('flight_mgr');
+  if (g === 'ground') return sg === 'Yer Ekibi' || rList.includes('ground_mgr');
   return false;
 }
 
@@ -450,9 +468,9 @@ async function handleAnnouncementPush(req, res) {
       }
       const profDoc = await profRes.json();
       const pf = profDoc && profDoc.fields ? profDoc.fields : {};
-      const role = fsVal(pf.role);
+      const callerRoles = rolesOf(fsVal(pf.role), fsVal(pf.roles));
       const coId = fsVal(pf.company_id);
-      if (!['admin', 'flight_mgr', 'ground_mgr'].includes(role) || coId !== String(body.companyId || '')) {
+      if (!callerRoles.some((r) => ['admin', 'flight_mgr', 'ground_mgr'].includes(r)) || coId !== String(body.companyId || '')) {
         res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ ok: false, error: 'Forbidden' }));
         return;
@@ -473,6 +491,7 @@ async function handleAnnouncementPush(req, res) {
           user_id: fsVal(f.user_id) || '',
           company_id: fsVal(f.company_id) || '',
           role: fsVal(f.role) || '',
+          roles: fsVal(f.roles) || [],
           staff_group: fsVal(f.staff_group) || '',
           platform: fsVal(f.platform) || '',
           token: fsVal(f.token) || '',

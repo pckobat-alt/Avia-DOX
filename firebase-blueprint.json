@@ -35,10 +35,11 @@
     },
     "LoginAlias": {
       "title": "LoginAlias",
-      "description": "Non-PII username to opaque internal Firebase Auth key mapping managed by Platform Super Admin",
+      "description": "Non-PII username to opaque internal Firebase Auth key mapping managed by Platform Super Admin or tenant Company Admin",
       "type": "object",
       "properties": {
         "auth_key": { "type": "string", "maxLength": 80 },
+        "company_id": { "type": "string", "maxLength": 128 },
         "active": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -54,9 +55,12 @@
         "email": { "type": "string", "maxLength": 160 },
         "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "role": { "type": "string", "enum": ["admin", "flight_mgr", "ground_mgr", "quality_mgr", "camo_admin", "staff"] },
+        "roles": { "type": "array", "description": "Optional multi-role management list (max 6 items from valid role enum)" },
         "camo": { "type": "string", "maxLength": 80 },
         "canViewAllFlights": { "type": "boolean" },
         "canEditSchedule": { "type": "boolean" },
+        "auth_mode": { "type": "string", "enum": ["password", "google", "both"] },
+        "google_email": { "type": "string", "maxLength": 160 },
         "avatarData": { "type": "string", "maxLength": 250000 },
         "consent_version": { "type": "string", "maxLength": 16 },
         "explicit_version": { "type": "string", "maxLength": 16 },
@@ -295,6 +299,7 @@
         "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
         "company_id": { "type": "string", "maxLength": 128 },
         "role": { "type": "string", "maxLength": 40 },
+        "roles": { "type": "array", "description": "Optional multi-role management list for push targeting (max 6 items)" },
         "staff_group": { "type": "string", "maxLength": 40 },
         "platform": { "type": "string", "enum": ["ios", "android", "web"] },
         "token": { "type": "string", "maxLength": 512 },
@@ -452,6 +457,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["announcement_id", "scope", "company_id", "user_id", "user_name", "user_role", "read", "dismissed", "read_at_iso", "readAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable company audit log recording when managers delete personnel or remove user access",
+      "type": "object",
+      "properties": {
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "enum": ["staff_deleted", "user_access_removed", "staff_duty_removed"] },
+        "actor_uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actor_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "actor_role": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "target_type": { "type": "string", "enum": ["staff", "user"] },
+        "target_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "target_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "target_role": { "type": "string", "maxLength": 80 },
+        "target_user_id": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 400 },
+        "occurred_at": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["company_id", "action", "actor_uid", "actor_name", "actor_role", "target_type", "target_id", "target_name", "occurred_at", "createdAt"]
     }
   },
   "firestore": {
@@ -554,6 +580,10 @@
     "/announcement_reads/{readId}": {
       "schema": { "$ref": "#/entities/AnnouncementRead" },
       "description": "Per-user read and dismiss status records for announcements, enabling Panel filtering and manager read receipts"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit log tracking manager personnel deletions and access removals"
     }
   }
 }

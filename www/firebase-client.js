@@ -621,7 +621,7 @@ const AVDB = (() => {
     });
   }
 
-  function makeAuthKey() {
+  function makeAuthKey(prefix) {
     const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
     let rand = "";
     const arr = new Uint8Array(12);
@@ -631,7 +631,7 @@ const AVDB = (() => {
       for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
     }
     for (let i = 0; i < arr.length; i++) rand += chars[arr[i] % chars.length];
-    return "mgr_" + rand;
+    return (prefix || "mgr_") + rand;
   }
 
   async function resolveLoginEmail(rawUsername, authDomain) {
@@ -723,7 +723,7 @@ const AVDB = (() => {
       const q = fsApi.query(fsApi.collection(db, "profiles"), fsApi.where("company_id", "==", coId));
       const snap = await fsApi.getDocs(q);
       const list = snap.docs.map(docOut);
-      return list.find(p => p.role === "admin") || list[0] || null;
+      return list.find(p => p.role === "admin" || (Array.isArray(p.roles) && p.roles.includes("admin"))) || list[0] || null;
     });
   }
 
@@ -793,6 +793,8 @@ const AVDB = (() => {
         company_id: coId,
         role: "admin",
         canViewAllFlights: true,
+        auth_mode: "password",
+        google_email: "",
         consent_version: policyVer,
         explicit_version: policyVer,
         loc_consent: false,
@@ -801,6 +803,7 @@ const AVDB = (() => {
       });
       batch.set(fsApi.doc(db, "login_aliases", rawUsername), {
         auth_key: authKey,
+        company_id: coId,
         active: true,
         updatedAt: ts,
       });
@@ -892,12 +895,15 @@ const AVDB = (() => {
           company_id: coId,
           role: "admin",
           canViewAllFlights: true,
+          auth_mode: "password",
+          google_email: "",
           consent_version: String((oldProfile && oldProfile.consent_version) || policyVer),
           explicit_version: String((oldProfile && oldProfile.explicit_version) || policyVer),
           loc_consent: !!(oldProfile && oldProfile.loc_consent),
           createdAt: ts,
           updatedAt: ts,
         };
+        if (oldProfile && Array.isArray(oldProfile.roles) && oldProfile.roles.length) nextProfile.roles = oldProfile.roles;
         if (oldProfile && oldProfile.avatarData) nextProfile.avatarData = oldProfile.avatarData;
 
         batch.set(fsApi.doc(db, "profiles", createdAuth.uid), nextProfile);
@@ -909,12 +915,14 @@ const AVDB = (() => {
         });
         batch.set(fsApi.doc(db, "login_aliases", newUsername), {
           auth_key: newAuthKey,
+          company_id: coId,
           active: true,
           updatedAt: ts,
         });
         if (oldUsername && oldUsername !== newUsername) {
           batch.set(fsApi.doc(db, "login_aliases", oldUsername), {
             auth_key: "",
+            company_id: coId,
             active: false,
             updatedAt: ts,
           });
@@ -963,12 +971,14 @@ const AVDB = (() => {
       const ts = fsApi.serverTimestamp();
       batch.set(fsApi.doc(db, "login_aliases", newUsername), {
         auth_key: existingAuthKey,
+        company_id: coId,
         active: true,
         updatedAt: ts,
       });
       if (oldUsername && oldUsername !== newUsername) {
         batch.set(fsApi.doc(db, "login_aliases", oldUsername), {
           auth_key: "",
+          company_id: coId,
           active: false,
           updatedAt: ts,
         });
@@ -1096,6 +1106,13 @@ const AVDB = (() => {
     if ("consent_version" in fields) allowed.consent_version = String(fields.consent_version || "1");
     if ("explicit_version" in fields) allowed.explicit_version = String(fields.explicit_version || "1");
     if ("loc_consent" in fields) allowed.loc_consent = !!fields.loc_consent;
+    if ("auth_mode" in fields && ["password", "google", "both"].includes(fields.auth_mode)) {
+      allowed.auth_mode = fields.auth_mode;
+    }
+    if ("google_email" in fields) {
+      allowed.google_email = String(fields.google_email || "").trim().slice(0, 160);
+    }
+    if (!Object.keys(allowed).length) return;
     return runOp("update", `profiles/${uid}`, async ({ db, fsApi }) => {
       await fsApi.updateDoc(fsApi.doc(db, "profiles", uid), {
         ...allowed,
@@ -1104,14 +1121,25 @@ const AVDB = (() => {
     });
   }
 
-  async function setUserRole(uid, role) {
+  const VALID_PROFILE_ROLES = ["admin", "flight_mgr", "quality_mgr", "ground_mgr", "camo_admin", "staff"];
+  function normalizeRolesPayload(roleOrRoles) {
+    const raw = Array.isArray(roleOrRoles) ? roleOrRoles : [roleOrRoles];
+    const picked = [...new Set(raw.map(r => String(r || "").trim()).filter(r => VALID_PROFILE_ROLES.includes(r)))];
+    const mgrs = picked.filter(r => r !== "staff");
+    const roles = mgrs.length ? VALID_PROFILE_ROLES.filter(r => mgrs.includes(r)) : ["staff"];
+    return { primary: roles[0], roles };
+  }
+
+  async function setUserRole(uid, roleOrRoles) {
+    const norm = normalizeRolesPayload(roleOrRoles);
     return runOp("update", `profiles/${uid}`, async ({ db, fsApi }) => {
-      const patch = { role, updatedAt: fsApi.serverTimestamp() };
-      if (role === "admin") {
+      const patch = { role: norm.primary, roles: norm.roles, updatedAt: fsApi.serverTimestamp() };
+      if (norm.roles.includes("admin")) {
         patch.canViewAllFlights = true;
         patch.canEditSchedule = true;
       }
       await fsApi.updateDoc(fsApi.doc(db, "profiles", uid), patch);
+      return { role: norm.primary, roles: norm.roles };
     });
   }
 
@@ -1143,9 +1171,211 @@ const AVDB = (() => {
     }
   }
 
-  async function removeUserProfile(uid) {
+  const VALID_AUDIT_ACTIONS = ["staff_deleted", "user_access_removed", "staff_duty_removed"];
+  function buildAuditLogDoc(entry, ts) {
+    const F = fb();
+    const uid = String(entry.actor_uid || (F && F.auth && F.auth.currentUser && F.auth.currentUser.uid) || "").trim().slice(0, 128);
+    const companyId = String(entry.company_id || "").trim().slice(0, 128);
+    const action = VALID_AUDIT_ACTIONS.includes(entry.action) ? entry.action : "staff_deleted";
+    const targetType = entry.target_type === "user" ? "user" : "staff";
+    const occurredAt = String(entry.occurred_at || new Date().toISOString()).trim().slice(0, 40);
+    const docData = {
+      company_id: companyId,
+      action,
+      actor_uid: uid,
+      actor_name: (String(entry.actor_name || "Yönetici").trim().slice(0, 120)) || "Yönetici",
+      actor_role: (String(entry.actor_role || "Yönetici").trim().slice(0, 80)) || "Yönetici",
+      target_type: targetType,
+      target_id: (String(entry.target_id || "").trim().slice(0, 128)) || "unknown",
+      target_name: (String(entry.target_name || "Personel").trim().slice(0, 120)) || "Personel",
+      occurred_at: occurredAt,
+      createdAt: ts,
+    };
+    const targetRole = String(entry.target_role || "").trim().slice(0, 80);
+    const targetUserId = String(entry.target_user_id || "").trim().slice(0, 128);
+    const details = String(entry.details || "").trim().slice(0, 400);
+    if (targetRole) docData.target_role = targetRole;
+    if (targetUserId) docData.target_user_id = targetUserId;
+    if (details) docData.details = details;
+    return docData;
+  }
+
+  async function createAuditLog(entry) {
+    const id = newId();
+    return runOp("create", `audit_logs/${id}`, async ({ db, fsApi }) => {
+      const ts = fsApi.serverTimestamp();
+      const docData = buildAuditLogDoc(entry || {}, ts);
+      await fsApi.setDoc(fsApi.doc(db, "audit_logs", id), docData);
+      return { id, ...docData, created_at: docData.occurred_at };
+    });
+  }
+
+  async function listAuditLogs(coId) {
+    return runOp("list", "audit_logs", async ({ db, fsApi }) => {
+      const q = fsApi.query(fsApi.collection(db, "audit_logs"), fsApi.where("company_id", "==", coId));
+      const snap = await fsApi.getDocs(q);
+      return snap.docs
+        .map(docOut)
+        .sort((a, b) => String(b.created_at || b.occurred_at || "").localeCompare(String(a.created_at || a.occurred_at || "")));
+    });
+  }
+
+  async function removeUserProfile(uid, audit) {
     return runOp("delete", `profiles/${uid}`, async ({ db, fsApi }) => {
+      if (audit && audit.company_id) {
+        const logId = newId();
+        const ts = fsApi.serverTimestamp();
+        const batch = fsApi.writeBatch(db);
+        const logData = buildAuditLogDoc({ ...audit, action: "user_access_removed", target_type: "user", target_id: uid }, ts);
+        batch.delete(fsApi.doc(db, "profiles", uid));
+        batch.set(fsApi.doc(db, "audit_logs", logId), logData);
+        await batch.commit();
+        return { id: logId, ...logData, created_at: logData.occurred_at };
+      }
       await fsApi.deleteDoc(fsApi.doc(db, "profiles", uid));
+      return null;
+    });
+  }
+
+  async function resetCompanyUserPassword(opts) {
+    const F = fb();
+    if (!F || !F.auth.currentUser) throw new Error("Yönetici oturumu bulunamadı.");
+    const coId = String(opts.companyId || "").trim();
+    const targetUid = String(opts.targetUid || "").trim();
+    const newUsername = String(opts.username || "").trim().toLowerCase();
+    const newPassword = String(opts.newPassword || "");
+    const domain = String(opts.authDomain || (typeof AERODOX !== "undefined" && AERODOX.AUTH_DOMAIN) || "aerodox.app");
+    const policyVer = String(opts.policyVer || (typeof AERODOX !== "undefined" && AERODOX.POLICY_VERSION) || "1");
+
+    if (!coId || !targetUid) throw new Error("Kullanıcı kaydı bulunamadı.");
+    if (targetUid === F.auth.currentUser.uid) {
+      throw new Error("Kendi parolanızı Ayarlar > Profil Ayarları bölümünden değiştirebilirsiniz.");
+    }
+    if (!/^[a-z0-9._-]{3,30}$/.test(newUsername)) {
+      throw new Error("Kullanıcı adı 3-30 karakter olmalı; yalnızca küçük harf (a-z), rakam ve . _ - kullanılabilir.");
+    }
+    if (newPassword.length < 8) {
+      throw new Error("Yeni parola en az 8 karakter olmalıdır.");
+    }
+
+    const oldProfile = await getProfile(targetUid);
+    if (!oldProfile || oldProfile.company_id !== coId) {
+      throw new Error("Bu kullanıcı şirketinizde bulunamadı.");
+    }
+    const oldUsername = String(oldProfile.username || "").trim().toLowerCase();
+
+    // Aynı şirkette başka bir personelde bu kullanıcı adı kullanılıyor mu?
+    const coProfiles = await listProfiles(coId).catch(() => []);
+    if (coProfiles.some(p => p.id !== targetUid && String(p.username || "").trim().toLowerCase() === newUsername)) {
+      throw new Error("Bu kullanıcı adı şirketinizde başka bir personelde kullanılıyor.");
+    }
+
+    // login_aliases/{newUsername} çakışma ve şirket aidiyeti kontrolü
+    try {
+      const aliasSnap = await F.fsApi.getDoc(F.fsApi.doc(F.db, "login_aliases", newUsername));
+      if (aliasSnap.exists()) {
+        const ad = aliasSnap.data() || {};
+        if (!ad.company_id) {
+          throw new Error("Bu kullanıcı adı sistemde rezerve durumda. Lütfen farklı bir kullanıcı adı belirleyin.");
+        }
+        if (ad.company_id !== coId) {
+          throw new Error("Bu kullanıcı adı başka bir şirkette kullanılıyor.");
+        }
+      }
+    } catch (e) {
+      if (e && e.message && /kullanıcı adı/i.test(e.message)) throw e;
+    }
+
+    // Eski kullanıcı adı farklıysa ve bu şirkete ait bir alias kaydı varsa pasif et
+    let deactivateOldAlias = false;
+    if (oldUsername && oldUsername !== newUsername) {
+      try {
+        const oldAliasSnap = await F.fsApi.getDoc(F.fsApi.doc(F.db, "login_aliases", oldUsername));
+        if (oldAliasSnap.exists()) {
+          const oad = oldAliasSnap.data() || {};
+          if (oad.company_id === coId) deactivateOldAlias = true;
+        }
+      } catch (_) {}
+    }
+
+    const newAuthKey = makeAuthKey("usr_");
+    const newAuthEmail = `${newAuthKey}@${domain}`;
+    const createdAuth = await F.authApi.createAuthUserIsolated(
+      newAuthEmail,
+      newPassword,
+      oldProfile.full_name || newUsername
+    );
+
+    // Bağlı personel kartlarını yeni UID'e taşı
+    let linkedStaffIds = [];
+    try {
+      const stSnap = await F.fsApi.getDocs(
+        F.fsApi.query(F.fsApi.collection(F.db, "staff"), F.fsApi.where("company_id", "==", coId))
+      );
+      linkedStaffIds = stSnap.docs
+        .filter(d => (d.data() || {}).user_id === targetUid)
+        .map(d => d.id);
+    } catch (_) {}
+
+    return runOp("write", `profiles/${createdAuth.uid}`, async ({ db, fsApi }) => {
+      const batch = fsApi.writeBatch(db);
+      const ts = fsApi.serverTimestamp();
+      const nextProfile = {
+        full_name: String(oldProfile.full_name || newUsername).trim().slice(0, 120),
+        username: newUsername,
+        email: newAuthEmail,
+        company_id: coId,
+        role: VALID_PROFILE_ROLES.includes(oldProfile.role) ? oldProfile.role : "staff",
+        canViewAllFlights: !!oldProfile.canViewAllFlights,
+        auth_mode: "password",
+        google_email: "",
+        consent_version: String(oldProfile.consent_version || policyVer),
+        explicit_version: String(oldProfile.explicit_version || policyVer),
+        loc_consent: !!oldProfile.loc_consent,
+        createdAt: ts,
+        updatedAt: ts,
+      };
+      if (Array.isArray(oldProfile.roles) && oldProfile.roles.length) {
+        nextProfile.roles = normalizeRolesPayload(oldProfile.roles).roles;
+      }
+      if (oldProfile.camo) nextProfile.camo = String(oldProfile.camo).slice(0, 80);
+      if ("canEditSchedule" in oldProfile) nextProfile.canEditSchedule = !!oldProfile.canEditSchedule;
+      if (oldProfile.avatarData) nextProfile.avatarData = oldProfile.avatarData;
+
+      batch.set(fsApi.doc(db, "profiles", createdAuth.uid), nextProfile);
+      batch.set(fsApi.doc(db, "login_aliases", newUsername), {
+        auth_key: newAuthKey,
+        company_id: coId,
+        active: true,
+        updatedAt: ts,
+      });
+      if (deactivateOldAlias) {
+        batch.set(fsApi.doc(db, "login_aliases", oldUsername), {
+          auth_key: "",
+          company_id: coId,
+          active: false,
+          updatedAt: ts,
+        });
+      }
+      if (targetUid !== createdAuth.uid) {
+        batch.delete(fsApi.doc(db, "profiles", targetUid));
+      }
+      linkedStaffIds.forEach(sid => {
+        batch.update(fsApi.doc(db, "staff", sid), {
+          user_id: createdAuth.uid,
+          updatedAt: ts,
+        });
+      });
+
+      await batch.commit();
+      return {
+        oldUid: targetUid,
+        newUid: createdAuth.uid,
+        username: newUsername,
+        newPassword,
+        fullName: nextProfile.full_name,
+        wasGoogle: oldProfile.auth_mode === "google" || oldProfile.auth_mode === "both",
+      };
     });
   }
 
@@ -1247,20 +1477,21 @@ const AVDB = (() => {
     });
   }
 
-  async function addStaff(coId, fullName, jobTitle) {
+  async function addStaff(coId, fullName, jobTitle, userId) {
     const id = newId();
     const jt = ["pilot", "copilot", "ground"].includes(jobTitle) ? jobTitle : "ground";
     return runOp("create", `staff/${id}`, async ({ db, fsApi }) => {
       const ts = fsApi.serverTimestamp();
       const row = {
         company_id: coId,
-        full_name: fullName,
+        full_name: String(fullName || "Personel").trim().slice(0, 120) || "Personel",
         job_title: jt,
         active: true,
         sort_order: 9999,
         createdAt: ts,
         updatedAt: ts,
       };
+      if (userId) row.user_id = String(userId).trim().slice(0, 128);
       await fsApi.setDoc(fsApi.doc(db, "staff", id), row);
       return { id, ...row };
     });
@@ -1278,6 +1509,24 @@ const AVDB = (() => {
         ...clean,
         updatedAt: fsApi.serverTimestamp(),
       });
+    });
+  }
+
+  async function deleteStaffWithAudit(staffId, audit) {
+    const logId = newId();
+    return runOp("write", `staff/${staffId}`, async ({ db, fsApi }) => {
+      const ts = fsApi.serverTimestamp();
+      const batch = fsApi.writeBatch(db);
+      const action = audit && audit.action === "staff_duty_removed" ? "staff_duty_removed" : "staff_deleted";
+      const logData = buildAuditLogDoc({ ...(audit || {}), action, target_type: "staff", target_id: staffId }, ts);
+      batch.update(fsApi.doc(db, "staff", staffId), {
+        active: false,
+        user_id: "",
+        updatedAt: ts,
+      });
+      batch.set(fsApi.doc(db, "audit_logs", logId), logData);
+      await batch.commit();
+      return { id: logId, ...logData, created_at: logData.occurred_at };
     });
   }
 
@@ -1759,6 +2008,9 @@ const AVDB = (() => {
         updatedAt: fsApi.serverTimestamp(),
       };
       if (payload.role) docData.role = String(payload.role).slice(0, 40);
+      if (Array.isArray(payload.roles) && payload.roles.length) {
+        docData.roles = normalizeRolesPayload(payload.roles).roles;
+      }
       if (payload.staff_group) docData.staff_group = String(payload.staff_group).slice(0, 40);
       if (payload.slot_cfg && typeof payload.slot_cfg === "object") {
         docData.slot_cfg = payload.slot_cfg;
@@ -2807,10 +3059,12 @@ const AVDB = (() => {
     listProfiles,
     updateOwnProfile,
     setUserRole,
+    setUserRoles: setUserRole,
     setFlightLogAccess,
     setScheduleAccess,
     getIdToken,
     removeUserProfile,
+    resetCompanyUserPassword,
     createJoinRequest,
     getMyJoinRequest,
     listPendingJoinRequests,
@@ -2819,6 +3073,9 @@ const AVDB = (() => {
     listStaff,
     addStaff,
     updateStaff,
+    deleteStaffWithAudit,
+    createAuditLog,
+    listAuditLogs,
     listDocuments,
     addDocument,
     deleteDocument,

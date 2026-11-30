@@ -1,6 +1,6 @@
 // Önce ağ, olmazsa önbellek: uygulama dosyaları güncellenince hemen yenisi gelir, çevrimdışıyken açılır.
 // Firebase API ve harita karoları önbelleğe alınmaz (her zaman ağdan).
-const V = "aviadox-v32";
+const V = "aviadox-v36";
 const SHELL = [
   "./",
   "index.html",

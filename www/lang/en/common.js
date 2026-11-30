@@ -22,6 +22,7 @@ AVIADOX_LANG.add("en", {
   "Flight Log": "Flight Log",
   "Ayarlar": "Settings",
   "Kullanıcı Ayarı": "User Settings",
+  "Denetim Kaydı": "Audit Log",
   "Profil Ayarları": "Profile Settings",
   "Slot Ayarı": "Slot Settings",
   "Flight Log Ayarı": "Flight Log Settings",

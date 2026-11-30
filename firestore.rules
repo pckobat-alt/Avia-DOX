@@ -54,46 +54,74 @@ service cloud.firestore {
       return hasProfile() && myProfile().company_id == cid;
     }
 
+    function isValidRolesList(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 6
+        && arr.hasOnly(['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin', 'staff']);
+    }
+
+    function hasMyRole(r) {
+      return hasProfile()
+        && (myProfile().role == r
+          || ('roles' in myProfile() && myProfile().roles is list && r in myProfile().roles));
+    }
+
+    function hasAnyMyRole(allowed) {
+      return hasProfile()
+        && (myProfile().role in allowed
+          || ('roles' in myProfile() && myProfile().roles is list && myProfile().roles.hasAny(allowed)));
+    }
+
+    function hasRoleInDoc(d, r) {
+      return d.role == r
+        || ('roles' in d && d.roles is list && r in d.roles);
+    }
+
     function isCompanyAdmin(cid) {
-      return inCompany(cid) && myProfile().role == 'admin';
+      return inCompany(cid) && hasMyRole('admin');
     }
 
     function isQualityOrAdmin(cid) {
-      return inCompany(cid) && myProfile().role in ['admin', 'quality_mgr'];
+      return inCompany(cid) && hasAnyMyRole(['admin', 'quality_mgr']);
     }
 
     function isFlightOrAdmin(cid) {
-      return inCompany(cid) && myProfile().role in ['admin', 'flight_mgr', 'camo_admin'];
+      return inCompany(cid) && hasAnyMyRole(['admin', 'flight_mgr', 'camo_admin']);
     }
 
     function isBalloonMgr(cid) {
-      return inCompany(cid) && myProfile().role in ['admin', 'camo_admin'];
+      return inCompany(cid) && hasAnyMyRole(['admin', 'ground_mgr', 'camo_admin']);
     }
 
     function isDocMgr(cid) {
       return inCompany(cid)
-        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr'];
+        && hasAnyMyRole(['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr']);
     }
 
     function canViewCompanyFlights(cid) {
       return inCompany(cid)
-        && (myProfile().role == 'admin' || myProfile().canViewAllFlights == true);
+        && (hasMyRole('admin') || myProfile().canViewAllFlights == true);
     }
 
     function canEditCompanySchedule(cid) {
       return inCompany(cid)
-        && (myProfile().role == 'admin'
+        && (hasMyRole('admin')
           || ('canEditSchedule' in myProfile() && myProfile().canEditSchedule == true));
     }
 
     function isAnnouncementMgr(cid) {
       return inCompany(cid)
-        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr'];
+        && hasAnyMyRole(['admin', 'flight_mgr', 'ground_mgr']);
+    }
+
+    function isAuditViewer(cid) {
+      return inCompany(cid)
+        && hasAnyMyRole(['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr']);
     }
 
     function isAnyCompanyMgr() {
-      return hasProfile()
-        && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin'];
+      return hasAnyMyRole(['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin']);
     }
 
     function matchesParentAnnouncement(annId, scope, cid) {
@@ -158,9 +186,10 @@ service cloud.firestore {
 
     function isValidLoginAlias(d) {
       return d.keys().hasAll(['auth_key', 'active', 'updatedAt'])
-        && d.keys().hasOnly(['auth_key', 'active', 'updatedAt'])
+        && d.keys().hasOnly(['auth_key', 'company_id', 'active', 'updatedAt'])
         && d.auth_key is string && d.auth_key.size() <= 80
         && d.auth_key.matches('^$|^[a-z0-9._-]+$')
+        && optStr(d, 'company_id', 128)
         && d.active is bool
         && (!d.active || d.auth_key.size() >= 1)
         && d.updatedAt is timestamp;
@@ -169,8 +198,9 @@ service cloud.firestore {
     function isValidProfile(d) {
       return d.keys().hasAll(['full_name', 'company_id', 'role', 'canViewAllFlights', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly([
-          'full_name', 'username', 'email', 'company_id', 'role', 'camo',
-          'canViewAllFlights', 'canEditSchedule', 'avatarData', 'consent_version', 'explicit_version',
+          'full_name', 'username', 'email', 'company_id', 'role', 'roles', 'camo',
+          'canViewAllFlights', 'canEditSchedule', 'auth_mode', 'google_email',
+          'avatarData', 'consent_version', 'explicit_version',
           'loc_consent', 'createdAt', 'updatedAt'
         ])
         && d.full_name is string && d.full_name.size() >= 1 && d.full_name.size() <= 120
@@ -178,9 +208,12 @@ service cloud.firestore {
         && optStr(d, 'email', 160)
         && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
         && d.role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin', 'staff']
+        && (!('roles' in d) || isValidRolesList(d.roles))
         && optStr(d, 'camo', 80)
         && d.canViewAllFlights is bool
         && optBool(d, 'canEditSchedule')
+        && (!('auth_mode' in d) || d.auth_mode in ['password', 'google', 'both'])
+        && optStr(d, 'google_email', 160)
         && optStr(d, 'avatarData', 250000)
         && optStr(d, 'consent_version', 16)
         && optStr(d, 'explicit_version', 16)
@@ -382,10 +415,11 @@ service cloud.firestore {
 
     function isValidPushToken(d) {
       return d.keys().hasAll(['user_id', 'platform', 'slot_enabled', 'updatedAt'])
-        && d.keys().hasOnly(['user_id', 'company_id', 'role', 'staff_group', 'platform', 'token', 'slot_enabled', 'announcements_enabled', 'slot_cfg', 'updatedAt'])
+        && d.keys().hasOnly(['user_id', 'company_id', 'role', 'roles', 'staff_group', 'platform', 'token', 'slot_enabled', 'announcements_enabled', 'slot_cfg', 'updatedAt'])
         && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
         && optStr(d, 'company_id', 128)
         && optStr(d, 'role', 40)
+        && (!('roles' in d) || isValidRolesList(d.roles))
         && optStr(d, 'staff_group', 40)
         && d.platform in ['ios', 'android', 'web']
         && optStr(d, 'token', 512)
@@ -576,6 +610,31 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function isValidAuditLog(d) {
+      return d.keys().hasAll([
+          'company_id', 'action', 'actor_uid', 'actor_name', 'actor_role',
+          'target_type', 'target_id', 'target_name', 'occurred_at', 'createdAt'
+        ])
+        && d.keys().hasOnly([
+          'company_id', 'action', 'actor_uid', 'actor_name', 'actor_role',
+          'target_type', 'target_id', 'target_name', 'target_role',
+          'target_user_id', 'details', 'occurred_at', 'createdAt'
+        ])
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && d.action in ['staff_deleted', 'user_access_removed', 'staff_duty_removed']
+        && d.actor_uid is string && d.actor_uid.size() >= 1 && d.actor_uid.size() <= 128
+        && d.actor_name is string && d.actor_name.size() >= 1 && d.actor_name.size() <= 120
+        && d.actor_role is string && d.actor_role.size() >= 1 && d.actor_role.size() <= 80
+        && d.target_type in ['staff', 'user']
+        && d.target_id is string && d.target_id.size() >= 1 && d.target_id.size() <= 128
+        && d.target_name is string && d.target_name.size() >= 1 && d.target_name.size() <= 120
+        && optStr(d, 'target_role', 80)
+        && optStr(d, 'target_user_id', 128)
+        && optStr(d, 'details', 400)
+        && d.occurred_at is string && d.occurred_at.size() >= 1 && d.occurred_at.size() <= 40
+        && d.createdAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTION RULES
     // =========================================================================
@@ -623,14 +682,25 @@ service cloud.firestore {
       // Zero-PII single-document username lookup (list strictly locked to Super Admin)
       allow get: if isValidId(aliasId);
       allow list: if isSuperAdmin();
-      allow create: if isSuperAdmin()
-        && isValidId(aliasId)
+      allow create: if isValidId(aliasId)
         && isValidLoginAlias(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isSuperAdmin()
-        && isValidId(aliasId)
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || ('company_id' in incoming()
+            && isCompanyAdmin(incoming().company_id)
+            && !exists(/databases/$(database)/documents/login_aliases/$(aliasId)))
+        );
+      allow update: if isValidId(aliasId)
         && isValidLoginAlias(incoming())
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || ('company_id' in existing()
+            && isCompanyAdmin(existing().company_id)
+            && 'company_id' in incoming()
+            && incoming().company_id == existing().company_id)
+        );
       allow delete: if isSuperAdmin() && isValidId(aliasId);
     }
 
@@ -650,6 +720,7 @@ service cloud.firestore {
           || (isQualityOrAdmin(incoming().company_id)
             && !exists(/databases/$(database)/documents/profiles/$(userId))
             && incoming().role == 'staff'
+            && (!('roles' in incoming()) || incoming().roles.hasOnly(['staff']))
             && incoming().canViewAllFlights == false
             && (!('canEditSchedule' in incoming()) || incoming().canEditSchedule == false))
         );
@@ -658,18 +729,20 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Self-update: strictly limited to avatar & KVKK consent fields (NO role/permission escalation)
+          // Self-update: strictly limited to avatar, auth metadata & KVKK consent fields (NO role/permission escalation)
           (isOwner(userId)
             && incoming().role == existing().role
             && incoming().canViewAllFlights == existing().canViewAllFlights
             && incoming().full_name == existing().full_name
-            && incoming().diff(existing()).affectedKeys().hasOnly(['avatarData', 'consent_version', 'explicit_version', 'loc_consent', 'updatedAt']))
-          // Company admin: can change role, canViewAllFlights, canEditSchedule, camo, full_name within their company
+            && incoming().diff(existing()).affectedKeys().hasOnly(['avatarData', 'consent_version', 'explicit_version', 'loc_consent', 'auth_mode', 'google_email', 'updatedAt']))
+          // Company admin: can change role, roles, canViewAllFlights, canEditSchedule, camo, full_name within their company
           || isCompanyAdmin(existing().company_id)
-          // Quality manager: can update non-admin role (cannot assign admin or change canViewAllFlights / canEditSchedule)
+          // Quality manager: can update non-admin/non-camo roles (cannot assign admin/camo_admin or change flight/schedule flags)
           || (isQualityOrAdmin(existing().company_id)
-            && existing().role != 'admin'
-            && incoming().role != 'admin'
+            && !hasRoleInDoc(existing(), 'admin')
+            && !hasRoleInDoc(incoming(), 'admin')
+            && !hasRoleInDoc(existing(), 'camo_admin')
+            && !hasRoleInDoc(incoming(), 'camo_admin')
             && incoming().canViewAllFlights == existing().canViewAllFlights
             && !incoming().diff(existing()).affectedKeys().hasAny(['canEditSchedule', 'canViewAllFlights']))
           || isSuperAdmin()
@@ -694,7 +767,7 @@ service cloud.firestore {
           || (canEditCompanySchedule(existing().company_id)
             && incoming().diff(existing()).affectedKeys().hasOnly(['sort_order', 'updatedAt']))
         );
-      allow delete: if isCompanyAdmin(existing().company_id) || isSuperAdmin();
+      allow delete: if isAnnouncementMgr(existing().company_id) || isSuperAdmin();
     }
 
     match /documents/{docId} {
@@ -1099,6 +1172,29 @@ service cloud.firestore {
         || isAnnouncementMgr(existing().company_id)
         || isSuperAdmin()
       );
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && (
+        isAuditViewer(existing().company_id)
+        || isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        isAuditViewer(resource.data.company_id)
+        || isSuperAdmin()
+      );
+      allow create: if isSignedIn()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().actor_uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isSuperAdmin()
+          || (incoming().action == 'staff_deleted' && isAnnouncementMgr(incoming().company_id))
+          || (incoming().action in ['user_access_removed', 'staff_duty_removed'] && isQualityOrAdmin(incoming().company_id))
+        );
+      allow update: if false;
+      allow delete: if false;
     }
   }
 }
