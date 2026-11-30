@@ -31,7 +31,7 @@ definitions:
         test -s www/vendor/firebase-bundle.js
         test -s www/vendor/xlsx-bundle.js
 
-        echo "==> 2/6: Capacitor iOS projesi oluşturuluyor ve senkronize ediliyor..."
+        echo "==> 2/6: Capacitor iOS projesi oluşturuluyor ve iOS 15.0 hedefiyle senkronize ediliyor..."
         if [ ! -d "ios" ]; then
           npx cap add ios
         fi
@@ -42,11 +42,13 @@ definitions:
           echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
           echo "GoogleService-Info.plist eklendi."
         fi
+        node scripts/fix-ios-deployment-target.mjs 15.0
         npx cap sync ios
 
         if [ ! -d "ios/App/Pods" ]; then
           (cd ios/App && pod install)
         fi
+        node scripts/fix-ios-deployment-target.mjs 15.0
 
         echo "==> 3/6: Özel Slot Merkezi bildirim sesi (aviadox_slot.wav) Xcode App bundle'ına ekleniyor..."
         if [ -f "www/sounds/aviadox_slot.wav" ]; then

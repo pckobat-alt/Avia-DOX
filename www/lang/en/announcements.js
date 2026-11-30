@@ -75,6 +75,7 @@ AVIADOX_LANG.add("en", {
   [/^Okunanları göster \((\d+)\)$/, "Show read ($1)"],
   [/^İstatistikleri Göster \((\d+)\)$/, "Show Statistics ($1)"],
   [/^İstatistikleri Gizle \((\d+)\)$/, "Hide Statistics ($1)"],
+  [/^(\d+) okunma$/, "$1 read"],
   [/^(\d+) kişi okudu$/, "Read by $1"],
   [/^Okundu: (.+)$/, "Read: $1"]
 ]);

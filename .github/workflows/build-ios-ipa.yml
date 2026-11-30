@@ -9,6 +9,7 @@ on:
       - 'ios-config/**'
       - 'capacitor.config.json'
       - 'package.json'
+      - 'scripts/fix-ios-deployment-target.mjs'
       - '.github/workflows/build-ios-ipa.yml'
 
 jobs:
@@ -44,7 +45,12 @@ jobs:
           if [ -n "${GOOGLE_SERVICE_INFO_PLIST_B64:-}" ]; then
             echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
           fi
+          node scripts/fix-ios-deployment-target.mjs 15.0
           npx cap sync ios
+          if [ ! -d "ios/App/Pods" ]; then
+            (cd ios/App && pod install)
+          fi
+          node scripts/fix-ios-deployment-target.mjs 15.0
 
           if [ -f "www/sounds/aviadox_slot.wav" ]; then
             cp www/sounds/aviadox_slot.wav ios/App/App/aviadox_slot.wav

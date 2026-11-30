@@ -940,17 +940,38 @@ const AVANN = (() => {
 
     const panel = document.getElementById(statsDomId(id));
     const readersCount = getReadersForAnnouncement(id).length;
-    if (btnEl) {
-      btnEl.setAttribute("aria-expanded", willOpen ? "true" : "false");
-      btnEl.classList.toggle("is-on", willOpen);
-      const lbl = willOpen
-        ? (readersCount ? `İstatistikleri Gizle (${readersCount})` : "İstatistikleri Gizle")
-        : (readersCount ? `İstatistikleri Göster (${readersCount})` : "İstatistikleri Göster");
-      btnEl.textContent = lbl;
-    }
+    const lbl = willOpen
+      ? (readersCount ? `İstatistikleri Gizle (${readersCount})` : "İstatistikleri Gizle")
+      : (readersCount ? `İstatistikleri Göster (${readersCount})` : "İstatistikleri Göster");
+
+    const escId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '\\"');
+    const syncedBtns = typeof document !== "undefined" && typeof document.querySelectorAll === "function"
+      ? Array.from(document.querySelectorAll(`[data-ann-stats="${escId}"]`))
+      : [];
+    if (btnEl && !syncedBtns.includes(btnEl)) syncedBtns.push(btnEl);
+
+    syncedBtns.forEach((el) => {
+      el.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      if (el.classList && typeof el.classList.toggle === "function") {
+        el.classList.toggle("is-on", willOpen);
+      }
+      if (el.classList && typeof el.classList.contains === "function" && el.classList.contains("ann-stats-btn")) {
+        el.textContent = lbl;
+      } else if (!el.classList || !el.classList.contains("ann-read-badge")) {
+        el.textContent = lbl;
+      }
+    });
     if (panel) {
       panel.hidden = !willOpen;
     }
+  }
+
+  function renderReadCountBadgeHtml(annId) {
+    const id = String(annId || "");
+    const readersCount = getReadersForAnnouncement(id).length;
+    const isOpen = state.openStatsIds.has(id);
+    const hasReadsCls = readersCount > 0 ? " has-reads" : "";
+    return `<button type="button" class="ann-read-badge${hasReadsCls}${isOpen ? " is-on" : ""}" data-ann-stats="${escHtml(id)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${escHtml(statsDomId(id))}" title="Okunma Durumu" onclick="AVANN.toggleReadStats('${jsStr(id)}',this)"><span class="ann-read-badge-ic" aria-hidden="true">👁</span><span>${readersCount} okunma</span></button>`;
   }
 
   function renderReadStatsButtonHtml(annId) {
@@ -960,7 +981,7 @@ const AVANN = (() => {
     const lbl = isOpen
       ? (readersCount ? `İstatistikleri Gizle (${readersCount})` : "İstatistikleri Gizle")
       : (readersCount ? `İstatistikleri Göster (${readersCount})` : "İstatistikleri Göster");
-    return `<button type="button" class="sec ann-stats-btn${isOpen ? " is-on" : ""}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${escHtml(statsDomId(id))}" onclick="AVANN.toggleReadStats('${jsStr(id)}',this)">${escHtml(lbl)}</button>`;
+    return `<button type="button" class="sec ann-stats-btn${isOpen ? " is-on" : ""}" data-ann-stats="${escHtml(id)}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${escHtml(statsDomId(id))}" onclick="AVANN.toggleReadStats('${jsStr(id)}',this)">${escHtml(lbl)}</button>`;
   }
 
   function renderReadStatsPanelHtml(annId, showCompany) {
@@ -1068,7 +1089,10 @@ const AVANN = (() => {
       return `<div class="ann-mgmt-row">
         <div class="ann-mgmt-top">
           <b class="ann-mgmt-title">${escHtml(a.title)}</b>
-          <span class="${stCls}" style="font-size:12.5px;white-space:nowrap">${stText}</span>
+          <div class="ann-mgmt-top-right">
+            ${renderReadCountBadgeHtml(a.id)}
+            <span class="${stCls}" style="font-size:12.5px;white-space:nowrap">${stText}</span>
+          </div>
         </div>
         <div class="ann-mgmt-meta">
           <span>${escHtml(CAT_LABELS[a.category] || "Duyuru")}</span>
@@ -1156,7 +1180,10 @@ const AVANN = (() => {
       return `<div class="ann-mgmt-row">
         <div class="ann-mgmt-top">
           <b class="ann-mgmt-title">${escHtml(a.title)}</b>
-          <span class="${stCls}" style="font-size:12.5px;white-space:nowrap">${stText}</span>
+          <div class="ann-mgmt-top-right">
+            ${canManage ? renderReadCountBadgeHtml(a.id) : ""}
+            <span class="${stCls}" style="font-size:12.5px;white-space:nowrap">${stText}</span>
+          </div>
         </div>
         <div class="ann-mgmt-meta">
           <span>${escHtml(CAT_LABELS[a.category] || "Duyuru")}</span>
