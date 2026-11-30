@@ -8,7 +8,7 @@
  *  2. www/slot.js ile birebir aynı fail-safe sektör bayrak ayrıştırıcısını uygular.
  *  3. Firebase Firestore `slot_status/current` belgesini okur/günceller.
  *  4. Bayrak veya geçerlilik imzası değiştiğinde `push_tokens` koleksiyonundaki
- *     aktif kullanıcılara FCM HTTP v1 ile özel `aviadox_slot.wav` sesli push gönderir.
+ *     aktif kullanıcılara FCM HTTP v1 ile standart bildirim sesli push gönderir.
  */
 
 import crypto from "node:crypto";
@@ -340,9 +340,8 @@ async function sendFcmPush(projectId, accessToken, token, title, body, sig) {
       android: {
         priority: "HIGH",
         notification: {
-          channel_id: "aviadox_slot_v2",
-          sound: "aviadox_slot",
-          default_sound: false,
+          channel_id: "aviadox_slot_v3",
+          default_sound: true,
           icon: "ic_stat_aviadox",
         },
       },
@@ -351,7 +350,7 @@ async function sendFcmPush(projectId, accessToken, token, title, body, sig) {
         payload: {
           aps: {
             alert: { title, body },
-            sound: "aviadox_slot.wav",
+            sound: "default",
             badge: 1,
             "content-available": 1,
           },
