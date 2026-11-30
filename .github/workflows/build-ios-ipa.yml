@@ -10,6 +10,7 @@ on:
       - 'capacitor.config.json'
       - 'package.json'
       - 'scripts/fix-ios-deployment-target.mjs'
+      - 'scripts/configure-ios-google-oauth.mjs'
       - '.github/workflows/build-ios-ipa.yml'
 
 jobs:
@@ -25,16 +26,14 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Bağımlılıkları kur ve çevrimdışı Firebase + Excel paketlerini hazırla
+      - name: Bağımlılıkları kur
         run: |
           npm install
-          npm run prepare:web
-          test -s www/vendor/firebase-bundle.js
-          test -s www/vendor/xlsx-bundle.js
 
-      - name: iOS projesini oluştur, AppDelegate ve Info.plist uygula
+      - name: iOS projesini oluştur, Google OAuth, AppDelegate ve Info.plist uygula
         env:
           GOOGLE_SERVICE_INFO_PLIST_B64: ${{ secrets.GOOGLE_SERVICE_INFO_PLIST_B64 }}
+          IOS_GOOGLE_CLIENT_ID: ${{ secrets.IOS_GOOGLE_CLIENT_ID }}
         run: |
           if [ ! -d "ios" ]; then
             npx cap add ios
@@ -45,12 +44,17 @@ jobs:
           if [ -n "${GOOGLE_SERVICE_INFO_PLIST_B64:-}" ]; then
             echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
           fi
+          node scripts/configure-ios-google-oauth.mjs
+          npm run prepare:web
+          test -s www/vendor/firebase-bundle.js
+          test -s www/vendor/xlsx-bundle.js
           node scripts/fix-ios-deployment-target.mjs 15.0
           npx cap sync ios
           if [ ! -d "ios/App/Pods" ]; then
             (cd ios/App && pod install)
           fi
           node scripts/fix-ios-deployment-target.mjs 15.0
+          node scripts/configure-ios-google-oauth.mjs
 
           if [ -f "www/sounds/aviadox_slot.wav" ]; then
             cp www/sounds/aviadox_slot.wav ios/App/App/aviadox_slot.wav
@@ -216,6 +220,7 @@ jobs:
 
       - name: Xcode Archive ve unsigned .ipa paketle
         run: |
+          rm -rf build/Payload build/AviaDoX.xcarchive build/AviaDoX-unsigned.ipa
           mkdir -p build/Payload
           xcodebuild \
             -workspace ios/App/App.xcworkspace \
@@ -225,10 +230,11 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             -archivePath build/AviaDoX.xcarchive \
             archive
-          cp -r build/AviaDoX.xcarchive/Products/Applications/App.app build/Payload/
-          cd build && zip -r AviaDoX-unsigned.ipa Payload
+          cp -a build/AviaDoX.xcarchive/Products/Applications/App.app build/Payload/
+          cd build && zip -ry AviaDoX-unsigned.ipa Payload
 
       - name: iOS IPA dosyasını artifact olarak yükle
         uses: actions/upload-artifact@v4

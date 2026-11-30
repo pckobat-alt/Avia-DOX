@@ -134,13 +134,142 @@ const AVDB = (() => {
     return superAdminEmails().includes(String(u.email).trim().toLowerCase());
   }
 
+  let _socialLoginInitPromise = null;
+  let _nativeOAuthCache = null;
+
+  function isNativePlatform() {
+    try {
+      return !!(window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function nativePlatform() {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.getPlatform === "function") {
+        return String(window.Capacitor.getPlatform() || "web").toLowerCase();
+      }
+    } catch (_) {}
+    return "web";
+  }
+
+  function withAuthTimeout(promise, ms, message) {
+    let timer = null;
+    return Promise.race([
+      promise,
+      new Promise((_, rej) => {
+        timer = setTimeout(() => rej(new Error(message || "Google giriş işlemi zaman aşımına uğradı. Tekrar deneyin.")), ms);
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+  }
+
+  async function resolveNativeOAuth(F) {
+    if (_nativeOAuthCache) return _nativeOAuthCache;
+    const out = {
+      webClientId: String((F.oauth && F.oauth.webClientId) || (F.config && F.config.oAuthClientId) || "").trim(),
+      iosClientId: String((F.oauth && F.oauth.iosClientId) || (typeof AERODOX !== "undefined" && AERODOX.IOS_GOOGLE_CLIENT_ID) || "").trim(),
+      iosReversedClientId: String((F.oauth && F.oauth.iosReversedClientId) || "").trim(),
+    };
+    if (!out.iosClientId || !out.webClientId) {
+      try {
+        const res = await fetch("vendor/native-oauth.json", { cache: "no-store" });
+        if (res.ok) {
+          const data = await res.json();
+          if (!out.webClientId && data && data.webClientId) out.webClientId = String(data.webClientId).trim();
+          if (!out.iosClientId && data && data.iosClientId) out.iosClientId = String(data.iosClientId).trim();
+          if (!out.iosReversedClientId && data && data.iosReversedClientId) out.iosReversedClientId = String(data.iosReversedClientId).trim();
+        }
+      } catch (_) {}
+    }
+    _nativeOAuthCache = out;
+    return out;
+  }
+
+  function getSocialLoginPlugin(F) {
+    if (F && F.socialLogin && typeof F.socialLogin.login === "function") return F.socialLogin;
+    if (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SocialLogin) {
+      return window.Capacitor.Plugins.SocialLogin;
+    }
+    return null;
+  }
+
+  async function signInWithGoogleNative(F) {
+    const plugin = getSocialLoginPlugin(F);
+    if (!plugin) {
+      throw new Error("Yerel Google Sign-In eklentisi bu derlemede hazır değil. Lütfen güncel uygulama paketini kurun.");
+    }
+    const platform = nativePlatform();
+    const oauth = await resolveNativeOAuth(F);
+
+    if (platform === "ios" && !oauth.iosClientId) {
+      throw new Error(
+        "iOS Google ile giriş henüz yapılandırılmamış. GitHub/Codemagic gizli değişkenlerine GOOGLE_SERVICE_INFO_PLIST_B64 (veya IOS_GOOGLE_CLIENT_ID) ekleyip .ipa paketini yeniden derleyin."
+      );
+    }
+    if (platform === "android" && !oauth.webClientId) {
+      throw new Error("Android Google ile giriş için Web OAuth Client ID bulunamadı.");
+    }
+
+    if (!_socialLoginInitPromise) {
+      const googleCfg = { mode: "online" };
+      if (oauth.webClientId) googleCfg.webClientId = oauth.webClientId;
+      if (platform === "ios") {
+        googleCfg.iOSClientId = oauth.iosClientId;
+        if (oauth.webClientId) googleCfg.iOSServerClientId = oauth.webClientId;
+      }
+      _socialLoginInitPromise = plugin.initialize({ google: googleCfg }).catch((err) => {
+        _socialLoginInitPromise = null;
+        throw err;
+      });
+    }
+    await withAuthTimeout(_socialLoginInitPromise, 15000, "Yerel Google Sign-In başlatılamadı.");
+
+    const loginOptions = platform === "ios"
+      ? { forcePrompt: true }
+      : { style: "standard" };
+
+    const response = await withAuthTimeout(
+      plugin.login({ provider: "google", options: loginOptions }),
+      90000,
+      "Google giriş ekranı zaman aşımına uğradı. Tekrar deneyin."
+    );
+
+    const resObj = (response && response.result) || response || {};
+    const idToken = String(resObj.idToken || (resObj.authentication && resObj.authentication.idToken) || "").trim();
+    const accessToken = String(
+      (resObj.accessToken && typeof resObj.accessToken === "object" ? resObj.accessToken.token : resObj.accessToken) || ""
+    ).trim();
+
+    if (!idToken) {
+      throw new Error("Google hesabından kimlik doğrulama belirteci (idToken) alınamadı.");
+    }
+
+    const credential = F.authApi.GoogleAuthProvider.credential(idToken, accessToken || null);
+    const cred = await withAuthTimeout(
+      F.authApi.signInWithCredential(F.auth, credential),
+      30000,
+      "Firebase Google oturumu tamamlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."
+    );
+    return normUser(cred.user);
+  }
+
   async function signInWithGoogle() {
     const F = fb();
     if (!F) throw new Error("Firebase hazır değil.");
     ensureConnectionTest();
+    if (isNativePlatform()) {
+      return await signInWithGoogleNative(F);
+    }
     const provider = new F.authApi.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
-    const cred = await F.authApi.signInWithPopup(F.auth, provider);
+    const cred = await withAuthTimeout(
+      F.authApi.signInWithPopup(F.auth, provider, F.authApi.browserPopupRedirectResolver),
+      90000,
+      "Google giriş penceresi yanıt vermedi. Tekrar deneyin."
+    );
     return normUser(cred.user);
   }
 
@@ -180,6 +309,12 @@ const AVDB = (() => {
     detachAllListeners();
     const F = fb();
     if (!F) return;
+    if (isNativePlatform()) {
+      const plugin = getSocialLoginPlugin(F);
+      if (plugin && typeof plugin.logout === "function") {
+        await plugin.logout({ provider: "google" }).catch(() => {});
+      }
+    }
     await F.authApi.signOut(F.auth);
   }
 

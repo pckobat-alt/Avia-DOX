@@ -2,11 +2,15 @@ import UIKit
 import Capacitor
 import UserNotifications
 import BackgroundTasks
+#if canImport(GoogleSignIn)
+import GoogleSignIn
+#endif
 
 /*
  * ios/App/App/AppDelegate.swift
  * Capacitor 6 + APNs (Slot Merkezi & diğer uzak bildirimler) + iOS BGAppRefreshTask
- * (cihaz içi arka plan Slot Merkezi yedeği) + Yerel Kilit Ekranı GPX Bildirimi.
+ * (cihaz içi arka plan Slot Merkezi yedeği) + Yerel Kilit Ekranı GPX Bildirimi
+ * + Yerel Google Sign-In URL yönlendirmesi.
  */
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -107,6 +111,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         open url: URL,
         options: [UIApplication.OpenURLOptionsKey: Any] = [:]
     ) -> Bool {
+        #if canImport(GoogleSignIn)
+        if GIDSignIn.sharedInstance.handle(url) {
+            return true
+        }
+        #endif
         return ApplicationDelegateProxy.shared.application(app, open: url, options: options)
     }
 

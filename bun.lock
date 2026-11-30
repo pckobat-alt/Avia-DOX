@@ -15,6 +15,7 @@
         "@capacitor/push-notifications": "^6.0.4",
         "@capacitor/share": "^6.0.3",
         "@capacitor/splash-screen": "^6.0.3",
+        "@capgo/capacitor-social-login": "6.0.1",
         "@firebase/eslint-plugin-security-rules": "^0.0.2",
         "@supabase/supabase-js": "^2.49.4",
         "esbuild": "^0.28.2",
@@ -53,6 +54,8 @@
     "@capacitor/share": ["@capacitor/share@6.0.4", "", { "peerDependencies": { "@capacitor/core": "^6.0.0" } }, "sha512-Ij8C3as4n6L+SUj3M1ko+DGIsrDw2VTkn5Y/pQnFRI9dRk6YoSpGKLN54yOyN7ew3N9bVa8Rko+dFwdcNg7ESA=="],
 
     "@capacitor/splash-screen": ["@capacitor/splash-screen@6.0.4", "", { "peerDependencies": { "@capacitor/core": "^6.0.0" } }, "sha512-uJXR+28cdaie7zIIUBvgkWgHim6Gr1itJym9voIMTmrjXkOaPtejwxYJsdQWPJz9zgGnSbXuC1mNNibLgv3OpQ=="],
+
+    "@capgo/capacitor-social-login": ["@capgo/capacitor-social-login@6.0.1", "", { "peerDependencies": { "@capacitor/core": ">=6.0.0" } }, "sha512-ji5/fBd2T2ofIIGrblvxteU7qUUpxaBsbpE60xZrbDo+dz0BdSzXN5VGS+WXUcwf9jR3vsuyKFeyj6bVIHXR2g=="],
 
     "@esbuild/aix-ppc64": ["@esbuild/aix-ppc64@0.28.2", "", { "os": "aix", "cpu": "ppc64" }, "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ=="],
 

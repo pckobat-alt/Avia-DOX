@@ -25,13 +25,10 @@ definitions:
       script: |
         set -euo pipefail
 
-        echo "==> 1/6: npm install ve çevrimdışı Firebase + Excel paketleri hazırlanıyor..."
+        echo "==> 1/6: npm install çalıştırılıyor..."
         npm install
-        npm run prepare:web
-        test -s www/vendor/firebase-bundle.js
-        test -s www/vendor/xlsx-bundle.js
 
-        echo "==> 2/6: Capacitor iOS projesi oluşturuluyor ve iOS 15.0 hedefiyle senkronize ediliyor..."
+        echo "==> 2/6: Capacitor iOS projesi, Google OAuth, çevrimdışı paketler ve iOS 15.0 hedefi hazırlanıyor..."
         if [ ! -d "ios" ]; then
           npx cap add ios
         fi
@@ -42,6 +39,11 @@ definitions:
           echo "$GOOGLE_SERVICE_INFO_PLIST_B64" | base64 --decode > ios/App/App/GoogleService-Info.plist
           echo "GoogleService-Info.plist eklendi."
         fi
+        node scripts/configure-ios-google-oauth.mjs
+        npm run prepare:web
+        test -s www/vendor/firebase-bundle.js
+        test -s www/vendor/xlsx-bundle.js
+
         node scripts/fix-ios-deployment-target.mjs 15.0
         npx cap sync ios
 
@@ -49,6 +51,7 @@ definitions:
           (cd ios/App && pod install)
         fi
         node scripts/fix-ios-deployment-target.mjs 15.0
+        node scripts/configure-ios-google-oauth.mjs
 
         echo "==> 3/6: Özel Slot Merkezi bildirim sesi (aviadox_slot.wav) Xcode App bundle'ına ekleniyor..."
         if [ -f "www/sounds/aviadox_slot.wav" ]; then
@@ -250,7 +253,7 @@ workflows:
     max_build_duration: 60
     environment:
       node: 20
-      xcode: latest
+      xcode: 16.4
       cocoapods: default
       vars:
         BUNDLE_ID: "com.aviadox.app"
@@ -261,6 +264,7 @@ workflows:
       - name: Xcode Archive ve imzasız .ipa paketle
         script: |
           set -euo pipefail
+          rm -rf build/Payload build/AviaDoX.xcarchive build/ios/ipa/AviaDoX-unsigned.ipa
           mkdir -p build/ios/ipa build/Payload
           xcodebuild \
             -workspace "$XCODE_WORKSPACE" \
@@ -270,11 +274,12 @@ workflows:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=NO \
             -archivePath build/AviaDoX.xcarchive \
             archive
           test -s build/AviaDoX.xcarchive/Products/Applications/App.app/aviadox_slot.wav
-          cp -r build/AviaDoX.xcarchive/Products/Applications/App.app build/Payload/
-          (cd build && zip -r ios/ipa/AviaDoX-unsigned.ipa Payload)
+          cp -a build/AviaDoX.xcarchive/Products/Applications/App.app build/Payload/
+          (cd build && zip -ry ios/ipa/AviaDoX-unsigned.ipa Payload)
           ls -lh build/ios/ipa/AviaDoX-unsigned.ipa
     artifacts:
       - build/ios/ipa/*.ipa
@@ -296,7 +301,7 @@ workflows:
       groups:
         - ios_signing
       node: 20
-      xcode: latest
+      xcode: 16.4
       cocoapods: default
       vars:
         BUNDLE_ID: "com.aviadox.app"
@@ -354,6 +359,11 @@ workflows:
           set -euo pipefail
           if [ ! -d "android" ]; then
             npx cap add android
+          fi
+          if [ -f "android-config/MainActivity.java" ]; then
+            mkdir -p android/app/src/main/java/com/aviadox/app
+            cp android-config/MainActivity.java android/app/src/main/java/com/aviadox/app/MainActivity.java
+            echo "MainActivity.java (Google Sign-In uyumlu) eklendi."
           fi
           if [ -n "${GOOGLE_SERVICES_JSON_B64:-}" ]; then
             echo "$GOOGLE_SERVICES_JSON_B64" | base64 --decode > android/app/google-services.json

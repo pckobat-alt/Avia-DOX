@@ -25,6 +25,7 @@
     "@capacitor/push-notifications": "^6.0.4",
     "@capacitor/share": "^6.0.3",
     "@capacitor/splash-screen": "^6.0.3",
+    "@capgo/capacitor-social-login": "6.0.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@supabase/supabase-js": "^2.49.4",
     "esbuild": "^0.28.2",

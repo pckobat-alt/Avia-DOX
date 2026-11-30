@@ -152,8 +152,14 @@ function errMsg(e) {
   if (code === "auth/too-many-requests" || /too-many-requests/i.test(m)) {
     return "Çok fazla deneme yapıldı. Lütfen birkaç dakika sonra tekrar deneyin.";
   }
-  if (code === "auth/popup-closed-by-user" || /popup-closed-by-user/i.test(m)) {
+  if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request" || /popup-closed-by-user|user canceled|user cancelled|canceled the sign-in|cancelled the sign-in|GetCredentialCancellationException|ASAuthorizationError.*1001/i.test(m)) {
     return "Google giriş penceresi kapatıldı.";
+  }
+  if (/NoCredentialException|no credentials available/i.test(m)) {
+    return "Cihazda oturum açılmış bir Google hesabı bulunamadı.";
+  }
+  if (/DEVELOPER_ERROR|10:|invalid_client|missing.*URL scheme|CFBundleURLSchemes/i.test(m)) {
+    return "Google OAuth uygulama yapılandırması eksik veya eşleşmiyor (iOS REVERSED_CLIENT_ID veya Android SHA-1 kontrol edin).";
   }
   if (code === "auth/popup-blocked" || /popup-blocked/i.test(m)) {
     return "Tarayıcı Google giriş penceresini engelledi. Açılır pencereye izin verip tekrar deneyin.";

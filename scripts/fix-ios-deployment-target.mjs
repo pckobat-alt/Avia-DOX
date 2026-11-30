@@ -52,12 +52,18 @@ function patchPodfile(podfilePath, minVer) {
       `    if cur.nil? || cur.to_s.empty? || Gem::Version.new(cur.to_s) < Gem::Version.new(min_ios)`,
       `      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios`,
       `    end`,
+      `    config.build_settings['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'`,
       `  end`,
       `  installer.pods_project.targets.each do |target|`,
       `    target.build_configurations.each do |config|`,
       `      cur = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']`,
       `      if cur.nil? || cur.to_s.empty? || Gem::Version.new(cur.to_s) < Gem::Version.new(min_ios)`,
       `        config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = min_ios`,
+      `      end`,
+      `      config.build_settings['ENABLE_USER_SCRIPT_SANDBOXING'] = 'NO'`,
+      `      sw = config.build_settings['SWIFT_VERSION']`,
+      `      if !sw.nil? && !sw.to_s.empty? && Gem::Version.new(sw.to_s) >= Gem::Version.new('6.0')`,
+      `        config.build_settings['SWIFT_VERSION'] = '5.0'`,
       `      end`,
       `    end`,
       `  end`,
@@ -78,11 +84,11 @@ function patchPodfile(podfilePath, minVer) {
   return false;
 }
 
-function patchPbxproj(pbxPath, minVer) {
+function patchPbxproj(pbxPath, minVer, patchAppSettings = false) {
   if (!fs.existsSync(pbxPath)) return 0;
   const orig = fs.readFileSync(pbxPath, "utf8");
   let count = 0;
-  const next = orig.replace(
+  let next = orig.replace(
     /(IPHONEOS_DEPLOYMENT_TARGET\s*=\s*"?)(\d+(?:\.\d+)*)("?\s*;)/g,
     (full, pre, ver, suf) => {
       if (isBelow(ver, minVer)) {
@@ -92,6 +98,16 @@ function patchPbxproj(pbxPath, minVer) {
       return full;
     }
   );
+  if (patchAppSettings) {
+    if (/ENABLE_USER_SCRIPT_SANDBOXING\s*=\s*YES\s*;/.test(next)) {
+      next = next.replace(/ENABLE_USER_SCRIPT_SANDBOXING\s*=\s*YES\s*;/g, "ENABLE_USER_SCRIPT_SANDBOXING = NO;");
+    } else if (!/ENABLE_USER_SCRIPT_SANDBOXING\s*=/.test(next)) {
+      next = next.replace(
+        /(buildSettings\s*=\s*\{\n)/g,
+        "$1\t\t\t\tENABLE_USER_SCRIPT_SANDBOXING = NO;\n"
+      );
+    }
+  }
   if (next !== orig) {
     fs.writeFileSync(pbxPath, next, "utf8");
   }
@@ -129,8 +145,8 @@ function patchXcconfigs(dir, minVer) {
 
 const iosAppDir = path.join(ROOT_DIR, "ios", "App");
 const podfileUpdated = patchPodfile(path.join(iosAppDir, "Podfile"), MIN_TARGET);
-const appPbxCount = patchPbxproj(path.join(iosAppDir, "App.xcodeproj", "project.pbxproj"), MIN_TARGET);
-const podsPbxCount = patchPbxproj(path.join(iosAppDir, "Pods", "Pods.xcodeproj", "project.pbxproj"), MIN_TARGET);
+const appPbxCount = patchPbxproj(path.join(iosAppDir, "App.xcodeproj", "project.pbxproj"), MIN_TARGET, true);
+const podsPbxCount = patchPbxproj(path.join(iosAppDir, "Pods", "Pods.xcodeproj", "project.pbxproj"), MIN_TARGET, false);
 const xcconfigCount = patchXcconfigs(path.join(iosAppDir, "Pods", "Target Support Files"), MIN_TARGET);
 
 console.log(

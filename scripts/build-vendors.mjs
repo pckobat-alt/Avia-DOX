@@ -13,13 +13,37 @@ if (!fs.existsSync(cfgSrc)) {
 }
 const firebaseCfg = JSON.parse(fs.readFileSync(cfgSrc, 'utf8'));
 
+// Optional native Google OAuth IDs (populated by scripts/configure-ios-google-oauth.mjs or CI env vars)
+let nativeOAuth = {
+  webClientId: String(firebaseCfg.oAuthClientId || '').trim(),
+  iosClientId: String(process.env.IOS_GOOGLE_CLIENT_ID || '').trim(),
+  iosReversedClientId: String(process.env.IOS_GOOGLE_REVERSED_CLIENT_ID || '').trim(),
+};
+const nativeOAuthPath = path.join(vendorDir, 'native-oauth.json');
+if (fs.existsSync(nativeOAuthPath)) {
+  try {
+    const fileOAuth = JSON.parse(fs.readFileSync(nativeOAuthPath, 'utf8'));
+    nativeOAuth = {
+      webClientId: String(fileOAuth.webClientId || nativeOAuth.webClientId || '').trim(),
+      iosClientId: String(nativeOAuth.iosClientId || fileOAuth.iosClientId || '').trim(),
+      iosReversedClientId: String(nativeOAuth.iosReversedClientId || fileOAuth.iosReversedClientId || '').trim(),
+    };
+  } catch (_) {}
+}
+if (!nativeOAuth.iosReversedClientId && nativeOAuth.iosClientId.endsWith('.apps.googleusercontent.com')) {
+  const prefix = nativeOAuth.iosClientId.slice(0, -'.apps.googleusercontent.com'.length);
+  if (prefix) nativeOAuth.iosReversedClientId = `com.googleusercontent.apps.${prefix}`;
+}
+
 // 2. Build self-contained offline-ready Firebase browser bundle (window.AVFB)
 const fbEntryCode = `
 import { initializeApp, getApps, deleteApp } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -29,8 +53,10 @@ import {
   onAuthStateChanged,
   deleteUser,
   browserLocalPersistence,
+  browserPopupRedirectResolver,
   setPersistence,
 } from 'firebase/auth';
+import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   getFirestore,
   collection,
@@ -54,11 +80,20 @@ import {
 } from 'firebase/firestore';
 
 const firebaseConfig = ${JSON.stringify(firebaseCfg)};
+const nativeOAuthConfig = ${JSON.stringify(nativeOAuth)};
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
 const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-const auth = getAuth(app);
-setPersistence(auth, browserLocalPersistence).catch(() => {});
+let auth;
+try {
+  auth = initializeAuth(app, {
+    persistence: browserLocalPersistence,
+    popupRedirectResolver: browserPopupRedirectResolver,
+  });
+} catch (_) {
+  auth = getAuth(app);
+  setPersistence(auth, browserLocalPersistence).catch(() => {});
+}
 
 async function createAuthUserIsolated(email, password, displayName) {
   const secName = 'provision_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
@@ -124,6 +159,8 @@ async function testConnection() {
 
 window.AVFB = {
   config: firebaseConfig,
+  oauth: nativeOAuthConfig,
+  socialLogin: SocialLogin,
   app,
   auth,
   db,
@@ -132,7 +169,9 @@ window.AVFB = {
   testConnection,
   authApi: {
     GoogleAuthProvider,
+    browserPopupRedirectResolver,
     signInWithPopup,
+    signInWithCredential,
     signInWithEmailAndPassword,
     createUserWithEmailAndPassword,
     createAuthUserIsolated,
