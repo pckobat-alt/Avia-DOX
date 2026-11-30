@@ -16,7 +16,7 @@ import GoogleSignIn
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     var window: UIWindow?
-    private let slotRefreshTaskId = "com.aviadox.app.slotrefresh"
+    private let slotRefreshTaskId = "com.eeteam.aviadox.slotrefresh"
 
     func application(
         _ application: UIApplication,

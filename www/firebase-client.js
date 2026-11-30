@@ -257,23 +257,26 @@ const AVDB = (() => {
     return F.authApi.GoogleAuthProvider.credential(idToken, accessToken || null);
   }
 
-  async function signInWithGoogleNative(F) {
+  async function signInWithGoogleNative(F, onStage) {
+    if (typeof onStage === "function") onStage("google");
     const credential = await getNativeGoogleCredential(F);
+    if (typeof onStage === "function") onStage("firebase");
     const cred = await withAuthTimeout(
       F.authApi.signInWithCredential(F.auth, credential),
-      30000,
+      20000,
       "Firebase Google oturumu tamamlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."
     );
     return normUser(cred.user);
   }
 
-  async function signInWithGoogle() {
+  async function signInWithGoogle(onStage) {
     const F = fb();
     if (!F) throw new Error("Firebase hazır değil.");
     ensureConnectionTest();
     if (isNativePlatform()) {
-      return await signInWithGoogleNative(F);
+      return await signInWithGoogleNative(F, onStage);
     }
+    if (typeof onStage === "function") onStage("google");
     const provider = new F.authApi.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: "select_account" });
     const cred = await withAuthTimeout(
@@ -354,19 +357,9 @@ const AVDB = (() => {
     const domain = String(authDomain || (typeof AERODOX !== "undefined" && AERODOX.AUTH_DOMAIN) || "aerodox.app");
     if (!uClean || !password) throw new Error("Kullanıcı adı ve parolayı girin.");
 
-    let targetEmail = uClean;
-    if (!uClean.includes("@")) {
-      try {
-        targetEmail = await withAuthTimeout(
-          resolveLoginEmail(uClean.toLowerCase(), domain),
-          3500,
-          "__alias_timeout__"
-        );
-      } catch (e) {
-        if (e && e.message === "Kullanıcı adı veya parola hatalı.") throw e;
-        targetEmail = `${uClean.toLowerCase()}@${domain}`;
-      }
-    }
+    const targetEmail = uClean.includes("@")
+      ? uClean
+      : await resolveLoginEmail(uClean.toLowerCase(), domain);
 
     // 1. Mevcut kullanıcı adı ve parolayı ayrı Firebase örneğinde doğrula (Google oturumunu bozmadan)
     await withAuthTimeout(
@@ -647,21 +640,55 @@ const AVDB = (() => {
     if (!un) return "";
     if (un.includes("@")) return un;
     if (!/^[a-z0-9._-]{1,80}$/.test(un)) return `${un}@${domain}`;
-    try {
-      const F = fb();
-      if (!F) return `${un}@${domain}`;
-      const snap = await F.fsApi.getDoc(F.fsApi.doc(F.db, "login_aliases", un));
-      if (snap.exists()) {
-        const d = snap.data() || {};
-        if (d.active === false) {
-          throw new Error("Kullanıcı adı veya parola hatalı.");
+    const F = fb();
+    if (!F) return `${un}@${domain}`;
+
+    // 1. Önce doğrudan Firestore REST API (tek hafif HTTPS isteği, ~150 ms; iOS WKWebView soğuk başlangıç gecikmesini önler)
+    const projectId = F.config && F.config.projectId;
+    const dbId = (F.config && F.config.firestoreDatabaseId) || "(default)";
+    if (projectId && typeof fetch === "function") {
+      try {
+        const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(dbId)}/documents/login_aliases/${encodeURIComponent(un)}`;
+        const res = await withAuthTimeout(
+          fetch(restUrl, { method: "GET", cache: "no-store" }),
+          6000,
+          "İnternet bağlantısı zaman aşımına uğradı."
+        );
+        if (res.status === 404) {
+          return `${un}@${domain}`;
         }
-        if (d.auth_key && typeof d.auth_key === "string") {
-          return `${d.auth_key}@${domain}`;
+        if (res.ok) {
+          const data = await res.json();
+          const fields = (data && data.fields) || {};
+          if (fields.active && fields.active.booleanValue === false) {
+            throw new Error("Kullanıcı adı veya parola hatalı.");
+          }
+          const authKey = fields.auth_key && fields.auth_key.stringValue;
+          if (authKey && typeof authKey === "string") {
+            return `${authKey}@${domain}`;
+          }
+          return `${un}@${domain}`;
         }
+      } catch (e) {
+        if (e && e.message === "Kullanıcı adı veya parola hatalı.") throw e;
+        // REST çağrısı başarısızsa aşağıdaki SDK yedeğini dene
       }
-    } catch (e) {
-      if (e && e.message === "Kullanıcı adı veya parola hatalı.") throw e;
+    }
+
+    // 2. Firestore SDK yedeği (yalnızca belge gerçekten yoksa standart e-postaya düş; ağ zaman aşımında gerçek hatayı yükselt)
+    const snap = await withAuthTimeout(
+      F.fsApi.getDoc(F.fsApi.doc(F.db, "login_aliases", un)),
+      6000,
+      "İnternet bağlantısı zaman aşımına uğradı."
+    );
+    if (snap.exists()) {
+      const d = snap.data() || {};
+      if (d.active === false) {
+        throw new Error("Kullanıcı adı veya parola hatalı.");
+      }
+      if (d.auth_key && typeof d.auth_key === "string") {
+        return `${d.auth_key}@${domain}`;
+      }
     }
     return `${un}@${domain}`;
   }

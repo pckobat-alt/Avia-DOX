@@ -43,7 +43,7 @@ function readPlistDict(filePath) {
       "python3",
       [
         "-c",
-        "import json, plistlib, sys; d=plistlib.load(open(sys.argv[1],'rb')); print(json.dumps({'CLIENT_ID': str(d.get('CLIENT_ID','')), 'REVERSED_CLIENT_ID': str(d.get('REVERSED_CLIENT_ID',''))}))",
+        "import json, plistlib, sys; d=plistlib.load(open(sys.argv[1],'rb')); print(json.dumps({'CLIENT_ID': str(d.get('CLIENT_ID','')), 'REVERSED_CLIENT_ID': str(d.get('REVERSED_CLIENT_ID','')), 'BUNDLE_ID': str(d.get('BUNDLE_ID',''))}))",
         filePath,
       ],
       { encoding: "utf8" }
@@ -55,9 +55,10 @@ function readPlistDict(filePath) {
       return {
         CLIENT_ID: extractXmlPlistString(raw, "CLIENT_ID"),
         REVERSED_CLIENT_ID: extractXmlPlistString(raw, "REVERSED_CLIENT_ID"),
+        BUNDLE_ID: extractXmlPlistString(raw, "BUNDLE_ID"),
       };
     } catch (_) {
-      return { CLIENT_ID: "", REVERSED_CLIENT_ID: "" };
+      return { CLIENT_ID: "", REVERSED_CLIENT_ID: "", BUNDLE_ID: "" };
     }
   }
 }
@@ -83,18 +84,21 @@ function readWebClientId() {
 function readIosClientInfo() {
   let iosClientId = String(process.env.IOS_GOOGLE_CLIENT_ID || "").trim();
   let iosReversedClientId = String(process.env.IOS_GOOGLE_REVERSED_CLIENT_ID || "").trim();
+  let iosBundleId = String(process.env.IOS_BUNDLE_ID || "").trim();
 
   const srcPlist = fs.existsSync(plistPath) ? plistPath : (fs.existsSync(repoPlistPath) ? repoPlistPath : "");
   if (srcPlist) {
     const dict = readPlistDict(srcPlist);
     if (!iosClientId && dict.CLIENT_ID) iosClientId = String(dict.CLIENT_ID).trim();
     if (!iosReversedClientId && dict.REVERSED_CLIENT_ID) iosReversedClientId = String(dict.REVERSED_CLIENT_ID).trim();
+    if (!iosBundleId && dict.BUNDLE_ID) iosBundleId = String(dict.BUNDLE_ID).trim();
   }
 
+  if (!iosBundleId) iosBundleId = "com.eeteam.aviadox";
   if (!iosReversedClientId && iosClientId) {
     iosReversedClientId = deriveReversedClientId(iosClientId);
   }
-  return { iosClientId, iosReversedClientId };
+  return { iosClientId, iosReversedClientId, iosBundleId };
 }
 
 function registerPlistInPbxproj() {
@@ -137,9 +141,22 @@ function registerPlistInPbxproj() {
   return false;
 }
 
+function patchBundleIdInPbxproj(iosBundleId) {
+  if (!iosBundleId || !fs.existsSync(pbxPath)) return false;
+  const orig = fs.readFileSync(pbxPath, "utf8");
+  const updated = orig.replace(
+    /PRODUCT_BUNDLE_IDENTIFIER\s*=\s*"?[^";\n]+"?;/g,
+    `PRODUCT_BUNDLE_IDENTIFIER = ${iosBundleId};`
+  );
+  if (updated !== orig) {
+    fs.writeFileSync(pbxPath, updated, "utf8");
+    return true;
+  }
+  return false;
+}
+
 function patchInfoPlist(iosClientId, iosReversedClientId) {
   if (!fs.existsSync(infoPlistPath)) return false;
-  if (!iosClientId && !iosReversedClientId) return false;
 
   const pyScript = `
 import plistlib, sys
@@ -147,6 +164,10 @@ plist_path, client_id, rev_id = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(plist_path, "rb") as f:
     data = plistlib.load(f)
 changed = False
+for k in ("CFBundleDisplayName", "CFBundleName"):
+    if data.get(k) != "AviaDoX":
+        data[k] = "AviaDoX"
+        changed = True
 if client_id and data.get("GIDClientID") != client_id:
     data["GIDClientID"] = client_id
     changed = True
@@ -183,13 +204,14 @@ print("CHANGED" if changed else "UNCHANGED")
 }
 
 const webClientId = readWebClientId();
-const { iosClientId, iosReversedClientId } = readIosClientInfo();
+const { iosClientId, iosReversedClientId, iosBundleId } = readIosClientInfo();
 
 fs.mkdirSync(vendorDir, { recursive: true });
 const oauthPayload = {
   webClientId,
   iosClientId,
   iosReversedClientId,
+  iosBundleId,
 };
 fs.writeFileSync(nativeOAuthOut, JSON.stringify(oauthPayload, null, 2) + "\n", "utf8");
 
@@ -199,8 +221,9 @@ if (fs.existsSync(path.dirname(publicVendorOut))) {
 }
 
 const pbxAdded = registerPlistInPbxproj();
+const bundleUpdated = patchBundleIdInPbxproj(iosBundleId);
 const infoUpdated = patchInfoPlist(iosClientId, iosReversedClientId);
 
 console.log(
-  `Native Google OAuth yapilandirildi (webClientId=${webClientId ? "var" : "yok"}, iosClientId=${iosClientId ? "var" : "yok"}, reversedScheme=${iosReversedClientId ? "var" : "yok"}, pbx=${pbxAdded ? "eklendi" : "hazir"}, Info.plist=${infoUpdated ? "guncellendi" : "hazir"}).`
+  `Native Google OAuth yapilandirildi (bundleId=${iosBundleId}, webClientId=${webClientId ? "var" : "yok"}, iosClientId=${iosClientId ? "var" : "yok"}, reversedScheme=${iosReversedClientId ? "var" : "yok"}, pbx=${pbxAdded ? "eklendi" : "hazir"}, bundlePatch=${bundleUpdated ? "guncellendi" : "hazir"}, Info.plist=${infoUpdated ? "guncellendi" : "hazir"}).`
 );

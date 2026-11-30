@@ -695,20 +695,32 @@ function loginView(msg) {
 
 async function doGoogleLogin() {
   const err = document.getElementById("e"), btn = document.getElementById("glb");
+  const setLabel = (txt) => {
+    const sp = btn && btn.isConnected ? btn.querySelector("span") : null;
+    if (sp) sp.textContent = txt;
+  };
   if (!fbReady() || !navigator.onLine) {
     if (err) err.textContent = "Google ile giriş yapmak için internet bağlantısı gerekir.";
     return;
   }
   if (err) err.textContent = "";
-  if (btn) { btn.disabled = true; btn.querySelector("span").textContent = "Google bağlantısı açılıyor…"; }
+  if (btn) { btn.disabled = true; setLabel("Google bağlantısı açılıyor…"); }
   try {
-    const user = await AVDB.signInWithGoogle();
+    const user = await AVDB.signInWithGoogle((stage) => {
+      if (stage === "firebase") setLabel("Oturum açılıyor…");
+    });
+    if (!user || !user.id) {
+      throw new Error("Google oturumu başlatılamadı. Tekrar deneyin.");
+    }
     try { localStorage.removeItem(OFFLINE_SIGNED_OUT_KEY); } catch (_) {}
     await bootWith(user);
   } catch (e) {
-    if (err) err.textContent = errMsg(e);
+    console.error("Google login error:", e);
+    const msg = errMsg(e);
+    if (err) err.textContent = msg;
+    toast(msg, true);
   } finally {
-    if (btn && btn.isConnected) { btn.disabled = false; btn.querySelector("span").textContent = "Google ile Giriş Yap"; }
+    if (btn && btn.isConnected) { btn.disabled = false; setLabel("Google ile Giriş Yap"); }
   }
 }
 
@@ -933,19 +945,9 @@ async function doLogin() {
   }
   btn.disabled = true; btn.textContent = "Giriş yapılıyor…";
   try {
-    let email = u;
-    if (!u.includes("@")) {
-      try {
-        email = await withTimeout(
-          AVDB.resolveLoginEmail(u.toLowerCase(), AERODOX.AUTH_DOMAIN),
-          3500,
-          "__alias_timeout__"
-        );
-      } catch (aliasErr) {
-        if (aliasErr && aliasErr.message === "Kullanıcı adı veya parola hatalı.") throw aliasErr;
-        email = u.toLowerCase() + "@" + AERODOX.AUTH_DOMAIN;
-      }
-    }
+    const email = u.includes("@")
+      ? u
+      : await AVDB.resolveLoginEmail(u.toLowerCase(), AERODOX.AUTH_DOMAIN);
     const user = await withTimeout(
       AVDB.signIn(email, p),
       15000,
@@ -975,7 +977,7 @@ async function bootWith(user, preferredTab) {
   }
   $('<p class="ld">Veriler yükleniyor…</p>');
   try {
-    await withTimeout(boot(user, preferredTab), 9000, "Sunucuya erişilemiyor (zaman aşımı).");
+    await withTimeout(boot(user, preferredTab), 20000, "Sunucuya erişilemiyor (zaman aşımı).");
   } catch (e) {
     console.error(e);
     const m = errMsg(e);

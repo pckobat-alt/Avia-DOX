@@ -30,6 +30,18 @@ if (fs.existsSync(nativeOAuthPath)) {
     };
   } catch (_) {}
 }
+const repoIosPlist = path.join(root, 'ios-config', 'GoogleService-Info.plist');
+if ((!nativeOAuth.iosClientId || !nativeOAuth.iosReversedClientId) && fs.existsSync(repoIosPlist)) {
+  try {
+    const xml = fs.readFileSync(repoIosPlist, 'utf8');
+    const getKey = (k) => {
+      const m = xml.match(new RegExp(`<key>\\s*${k}\\s*</key>\\s*<string>([^<]*)</string>`, 'i'));
+      return m ? m[1].trim() : '';
+    };
+    if (!nativeOAuth.iosClientId) nativeOAuth.iosClientId = getKey('CLIENT_ID');
+    if (!nativeOAuth.iosReversedClientId) nativeOAuth.iosReversedClientId = getKey('REVERSED_CLIENT_ID');
+  } catch (_) {}
+}
 if (!nativeOAuth.iosReversedClientId && nativeOAuth.iosClientId.endsWith('.apps.googleusercontent.com')) {
   const prefix = nativeOAuth.iosClientId.slice(0, -'.apps.googleusercontent.com'.length);
   if (prefix) nativeOAuth.iosReversedClientId = `com.googleusercontent.apps.${prefix}`;
@@ -58,6 +70,7 @@ import {
   deleteUser,
   indexedDBLocalPersistence,
   browserLocalPersistence,
+  inMemoryPersistence,
   browserPopupRedirectResolver,
   setPersistence,
 } from 'firebase/auth';
@@ -110,19 +123,35 @@ if (isNativeCap) {
 
 let auth;
 try {
-  auth = initializeAuth(app, {
-    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
-    popupRedirectResolver: browserPopupRedirectResolver,
-  });
+  if (isNativeCap) {
+    // iOS WKWebView (capacitor://localhost) ortaminda indexedDBLocalPersistence
+    // oturum kaydi sirasinda sonsuz kilitlenmeye (deadlock) yol acar; yalnizca localStorage kullan.
+    auth = initializeAuth(app, {
+      persistence: browserLocalPersistence,
+    });
+  } else {
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  }
 } catch (_) {
   auth = getAuth(app);
   setPersistence(auth, browserLocalPersistence).catch(() => {});
 }
 
+function getIsolatedAuth(secApp) {
+  try {
+    return initializeAuth(secApp, { persistence: inMemoryPersistence });
+  } catch (_) {
+    return getAuth(secApp);
+  }
+}
+
 async function createAuthUserIsolated(email, password, displayName) {
   const secName = 'provision_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   const secApp = initializeApp(firebaseConfig, secName);
-  const secAuth = getAuth(secApp);
+  const secAuth = getIsolatedAuth(secApp);
   try {
     const cred = await createUserWithEmailAndPassword(secAuth, email, password);
     if (displayName) {
@@ -140,7 +169,7 @@ async function createAuthUserIsolated(email, password, displayName) {
 async function verifyCredentialsIsolated(email, password) {
   const secName = 'verify_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
   const secApp = initializeApp(firebaseConfig, secName);
-  const secAuth = getAuth(secApp);
+  const secAuth = getIsolatedAuth(secApp);
   try {
     const cred = await signInWithEmailAndPassword(secAuth, email, password);
     const out = {

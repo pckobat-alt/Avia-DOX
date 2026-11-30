@@ -69,8 +69,8 @@ jobs:
                   modes.append(m)
           data["UIBackgroundModes"] = modes
           bg_ids = list(data.get("BGTaskSchedulerPermittedIdentifiers", []))
-          if "com.aviadox.app.slotrefresh" not in bg_ids:
-              bg_ids.append("com.aviadox.app.slotrefresh")
+          if "com.eeteam.aviadox.slotrefresh" not in bg_ids:
+              bg_ids.append("com.eeteam.aviadox.slotrefresh")
           data["BGTaskSchedulerPermittedIdentifiers"] = bg_ids
           data["NSSupportsLiveActivities"] = True
           data["NSLocationWhenInUseUsageDescription"] = (
