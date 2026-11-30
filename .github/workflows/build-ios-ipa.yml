@@ -21,10 +21,10 @@ jobs:
       - name: Depoyu indir
         uses: actions/checkout@v4
 
-      - name: Node.js 20 kur
+      - name: Node.js 22 kur
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Bağımlılıkları kur
         run: |
@@ -36,8 +36,10 @@ jobs:
           IOS_GOOGLE_CLIENT_ID: ${{ secrets.IOS_GOOGLE_CLIENT_ID }}
         run: |
           if [ ! -d "ios" ]; then
-            npx cap add ios
+            npx cap add ios || true
           fi
+          test -f ios/App/Podfile
+          node scripts/fix-ios-deployment-target.mjs 15.0
           if [ -f "ios-config/AppDelegate.swift" ]; then
             cp ios-config/AppDelegate.swift ios/App/App/AppDelegate.swift
           fi
@@ -48,11 +50,11 @@ jobs:
           npm run prepare:web
           test -s www/vendor/firebase-bundle.js
           test -s www/vendor/xlsx-bundle.js
-          node scripts/fix-ios-deployment-target.mjs 15.0
           npx cap sync ios
           if [ ! -d "ios/App/Pods" ]; then
             (cd ios/App && pod install)
           fi
+          test -d ios/App/Pods
           node scripts/fix-ios-deployment-target.mjs 15.0
           node scripts/configure-ios-google-oauth.mjs
 
