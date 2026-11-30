@@ -137,8 +137,17 @@ function errMsg(e) {
   if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found" || /invalid-credential|wrong-password|user-not-found/i.test(m)) {
     return "Kullanıcı adı veya parola hatalı.";
   }
-  if (code === "auth/email-already-in-use" || /email-already-in-use|already/i.test(m)) {
-    return "Bu kullanıcı adı zaten kayıtlı. Başka bir kullanıcı adı deneyin veya giriş yapın.";
+  if (code === "auth/credential-already-in-use" || /credential-already-in-use/i.test(m)) {
+    return "Bu Google hesabı zaten başka bir AviaDoX hesabına bağlı.";
+  }
+  if (code === "auth/provider-already-linked" || /provider-already-linked/i.test(m)) {
+    return "Bu hesap zaten bir Google hesabına bağlı.";
+  }
+  if (code === "auth/no-such-provider" || /no-such-provider/i.test(m)) {
+    return "Bağlı Google hesabı bulunamadı.";
+  }
+  if (code === "auth/email-already-in-use" || /email-already-in-use/i.test(m)) {
+    return "Bu kullanıcı adı veya e-posta zaten kayıtlı. Başka bir bilgi deneyin veya mevcut hesabınızla giriş yapın.";
   }
   if (code === "auth/operation-not-allowed" || /operation-not-allowed/i.test(m)) {
     return "Firebase Console > Authentication > Sign-in method bölümünden 'Email/Password' girişini etkinleştirin.";
@@ -343,6 +352,14 @@ function clearOfflineCredential(uid) {
 function hasOfflineCredential(uid) {
   const list = readOfflineAuthList();
   return uid ? list.some(x => x && x.uid === uid) : list.length > 0;
+}
+function hasOfflineCredentialForInput(username) {
+  const key = normUserKey(username);
+  if (!key) return false;
+  const list = readOfflineAuthList();
+  const domain = (typeof AERODOX !== "undefined" && AERODOX.AUTH_DOMAIN) ? String(AERODOX.AUTH_DOMAIN).toLowerCase() : "";
+  const fullEmail = key.includes("@") ? key : (domain ? key + "@" + domain : key);
+  return list.some(x => x && (x.u === key || x.shortU === key || x.email === key || x.email === fullEmail));
 }
 
 /* ---------- çevrimdışı oturum önbelleği ---------- */
@@ -664,7 +681,7 @@ function loginView(msg) {
 <input id="p" type="password" placeholder="Parola" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
 <div class="err" id="e">${esc(msg || "")}</div>
 <button id="lb" onclick="doLogin()">${!navigator.onLine && hasCred ? "Giriş Yap (Çevrimdışı)" : "Giriş Yap"}</button>
-<button type="button" id="glb" class="btn-google" onclick="doGoogleLogin()">${GOOGLE_ICON}<span>Google ile Giriş Yap (Admin)</span></button>
+<button type="button" id="glb" class="btn-google" onclick="doGoogleLogin()">${GOOGLE_ICON}<span>Google ile Giriş Yap</span></button>
 <div class="login-sep">Tanıtım &amp; İnceleme</div>
 <div class="demo-cta-box">
   <button type="button" class="btn-demo" onclick="enterDemoMode()">🚀 Canlı Demoyu İncele (Giriş Gerektirmez)</button>
@@ -691,7 +708,7 @@ async function doGoogleLogin() {
   } catch (e) {
     if (err) err.textContent = errMsg(e);
   } finally {
-    if (btn && btn.isConnected) { btn.disabled = false; btn.querySelector("span").textContent = "Google ile Giriş Yap (Admin)"; }
+    if (btn && btn.isConnected) { btn.disabled = false; btn.querySelector("span").textContent = "Google ile Giriş Yap"; }
   }
 }
 
@@ -794,8 +811,29 @@ async function doSignup() {
 
 function gateView(user, req, msg) {
   let body;
+  const isGoogle = !!(user && user.googleLinked);
+  const gEmail = (user && (user.googleEmail || user.email)) || "";
+  const defaultName = (user && ((user.user_metadata && user.user_metadata.full_name) || user.displayName)) || "";
   if (req && req.status === "pending") {
     body = `<p style="text-align:center"><b>Başvurun alındı.</b></p><p class="mu" style="text-align:center">${esc(req.company || req.company_name)} şirketinin yöneticisi hesabını onayladığında giriş yapabileceksin. Onaydan sonra aşağıdaki Yenile düğmesine bas.</p><button onclick="bootWith(S.user)">Yenile</button>`;
+  } else if (isGoogle) {
+    body = `${gEmail ? `<p class="mu" style="text-align:center;margin:0 0 10px">Google hesabı: <b>${esc(gEmail)}</b></p>` : ""}
+<div class="card" style="text-align:left">
+  <b>🔗 Mevcut AviaDoX Hesabımı Bağla</b>
+  <div class="mu" style="margin:6px 0 10px;font-size:13px">Zaten bir kullanıcı adı ve parolanız varsa aşağıdan giriş yaparak bu Google hesabını mevcut hesabınıza bağlayabilirsiniz.</div>
+  <input id="gl-u" placeholder="Mevcut kullanıcı adı veya e-posta" autocapitalize="none" autocorrect="off" autocomplete="username">
+  <input id="gl-p" type="password" placeholder="Mevcut parolanız" autocomplete="current-password" onkeydown="if(event.key==='Enter')gateLinkExisting()">
+  <div class="err" id="gl-e"></div>
+  <button type="button" id="gl-b" onclick="gateLinkExisting()">Mevcut Hesabımı Google ile Bağla</button>
+</div>
+<div class="card" style="text-align:left">
+  <b>🏢 Mevcut Şirkete Katılım Başvurusu</b>
+  <div class="mu" style="margin:6px 0 10px;font-size:13px">${req && req.status === "rejected" ? "Başvurun reddedildi. Şirket adını kontrol edip tekrar başvurabilirsin." : "AviaDoX hesabınız yoksa çalıştığınız şirketi seçip katılım başvurusu gönderebilirsiniz. Yeni şirket açılışı yalnızca Platform Yöneticisi tarafından yapılır."}</div>
+  <input id="gfn" placeholder="Ad Soyad" autocomplete="name" value="${esc(defaultName)}">
+  <input id="gc" placeholder="Mevcut şirket seç">
+  <div class="err" id="e">${esc(msg || "")}</div>
+  <button type="button" onclick="run(gateApply)">Mevcut Şirkete Başvur</button>
+</div>`;
   } else {
     body = `<p class="mu" style="text-align:center">${req && req.status === "rejected" ? "Başvurun reddedildi. Şirket adını kontrol edip tekrar başvurabilirsin." : "Hesabın henüz bir şirkete bağlı değil. Çalıştığın şirketi seçip katılım başvurusu gönderebilirsin. Yeni şirket açılışı yalnızca Platform Yöneticisi tarafından yapılır."}</p>
 <input id="gc" placeholder="Mevcut şirket seç"><div class="err" id="e">${esc(msg || "")}</div><button onclick="run(gateApply)">Mevcut Şirkete Başvur</button>`;
@@ -804,9 +842,36 @@ function gateView(user, req, msg) {
   if (!req || req.status !== "pending") loadCompanyList("gc");
   hideSplash();
 }
+async function gateLinkExisting() {
+  const err = document.getElementById("gl-e"), btn = document.getElementById("gl-b");
+  const u = val("gl-u").trim(), p = val("gl-p");
+  if (!u || !p) { if (err) err.textContent = "Kullanıcı adı ve parolayı girin."; return; }
+  if (!fbReady() || !navigator.onLine) { if (err) err.textContent = "Bu işlem için internet bağlantısı gerekir."; return; }
+  if (err) err.textContent = "";
+  if (btn) { btn.disabled = true; btn.textContent = "Hesap doğrulanıyor ve bağlanıyor…"; }
+  try {
+    const res = await AVDB.linkExistingAccountToCurrentGoogle(u, p, AERODOX.AUTH_DOMAIN);
+    try { localStorage.removeItem(OFFLINE_SIGNED_OUT_KEY); } catch (_) {}
+    if (res && res.user && res.user.id) {
+      await saveOfflineCredential(u, res.email || res.user.email, p, res.user.id, null);
+    }
+    await bootWith(res.user);
+    if (res && res.linked) {
+      toast("Google hesabınız mevcut hesabınıza bağlandı ✔");
+    } else {
+      toast("Mevcut hesabınıza giriş yapıldı. Google bağlantısını Ayarlar > Profil Ayarları bölümünden tamamlayabilirsiniz.", true);
+    }
+  } catch (e) {
+    if (err) err.textContent = errMsg(e);
+  } finally {
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = "Mevcut Hesabımı Google ile Bağla"; }
+  }
+}
 async function gateApply() {
   if (!requireOnline()) return;
-  const fn = (S.user.user_metadata && S.user.user_metadata.full_name) || (S.user.email || "").split("@")[0];
+  const gfn = val("gfn").trim().replace(/\s+/g, " ");
+  const fn = gfn || (S.user.user_metadata && S.user.user_metadata.full_name) || S.user.displayName || (S.user.email || "").split("@")[0];
+  if (!fn) return gateView(S.user, null, "Ad Soyad girin.");
   const cn = val("gc").trim(); if (!cn) return gateView(S.user, null, "Şirket adını seçin.");
   if (!_companyDirCache.length) {
     try { _companyDirCache = await AVDB.listCompanyDirectory(); } catch (_) {}
@@ -868,16 +933,22 @@ async function doLogin() {
   }
   btn.disabled = true; btn.textContent = "Giriş yapılıyor…";
   try {
-    const email = u.includes("@")
-      ? u
-      : await withTimeout(
+    let email = u;
+    if (!u.includes("@")) {
+      try {
+        email = await withTimeout(
           AVDB.resolveLoginEmail(u.toLowerCase(), AERODOX.AUTH_DOMAIN),
-          7000,
-          "İnternet bağlantısı zaman aşımına uğradı."
+          3500,
+          "__alias_timeout__"
         );
+      } catch (aliasErr) {
+        if (aliasErr && aliasErr.message === "Kullanıcı adı veya parola hatalı.") throw aliasErr;
+        email = u.toLowerCase() + "@" + AERODOX.AUTH_DOMAIN;
+      }
+    }
     const user = await withTimeout(
       AVDB.signIn(email, p),
-      7000,
+      15000,
       "İnternet bağlantısı zaman aşımına uğradı."
     );
     try { localStorage.removeItem(OFFLINE_SIGNED_OUT_KEY); } catch (_) {}
@@ -885,7 +956,7 @@ async function doLogin() {
     await bootWith(user);
   } catch (e) {
     const m = errMsg(e);
-    if (/internet|ulaşılamıyor|zaman aşımı/i.test(m)) {
+    if (/internet|ulaşılamıyor|zaman aşımı/i.test(m) && (!navigator.onLine || hasOfflineCredentialForInput(u))) {
       await tryOfflinePasswordLogin(u, p, err);
     } else {
       err.textContent = m;
@@ -3277,14 +3348,30 @@ function setUsersView() {
 
 function setProfileView() {
   if (S.offlineGuest) return setView();
+  const curU = (fbReady() && AVDB.currentUser()) || S.user || {};
+  const gLinked = !!curU.googleLinked;
+  const pLinked = curU.passwordLinked !== false;
+  const gEmail = curU.googleEmail || (gLinked ? curU.email : "");
   const photoCard = `<div class="card"><b>📷 Profil fotoğrafım</b><div style="display:flex;align-items:center;gap:14px;margin:10px 0">${avatarBox(84)}<div class="mu">Panelde sadece senin hesabında görünür. Kare kırpılır ve küçültülür.</div></div><input id="av" type="file" accept="image/*"><button onclick="run(setAvatar)">Fotoğrafı yükle</button>${S.avatarUrl ? '<button class="sec" onclick="run(delAvatar)">Fotoğrafı kaldır</button>' : ""}</div>`;
-  const pwCard = `<div class="card"><b>🔑 Parolamı değiştir</b><div style="height:8px"></div>
-<input id="pw1" type="password" placeholder="Yeni parola (en az 8 karakter)" autocomplete="new-password"><input id="pw2" type="password" placeholder="Yeni parola (tekrar)" autocomplete="new-password"><button onclick="run(changePw)">Parolayı değiştir</button></div>`;
+  const googleCard = !S.demo
+    ? `<div class="card"><b>🔗 Google Hesabı Bağlantısı</b>
+<div class="mu" style="margin:6px 0 10px">${gLinked
+  ? `Bağlı Google hesabı: <b>${esc(gEmail || curU.email)}</b>. Giriş ekranında "Google ile Giriş Yap" düğmesiyle hesabına tek tıkla girebilirsin.`
+  : `Kullanıcı adın ve parolanın yanında Google hesabını bağlayarak tek tıkla giriş yapabilirsin.`}</div>
+${gLinked
+  ? `${!pLinked ? `<div class="mu" style="margin:0 0 8px;font-size:12px;color:var(--wa)">Google bağlantısını kaldırmak için önce aşağıdan hesabına bir parola belirlemelisin.</div>` : ""}<button type="button" class="x" id="unlink-g-btn" onclick="run(doUnlinkGoogle)">Google Bağlantısını Kaldır</button>`
+  : `<button type="button" class="btn-google" id="link-g-btn" onclick="run(doLinkGoogle)">${GOOGLE_ICON}<span>Google Hesabını Bağla</span></button>`}
+</div>`
+    : "";
+  const pwTitle = !pLinked && !S.demo ? "🔑 Parola belirle" : "🔑 Parolamı değiştir";
+  const pwBtn = !pLinked && !S.demo ? "Parolayı kaydet" : "Parolayı değiştir";
+  const pwCard = `<div class="card"><b>${pwTitle}</b><div style="height:8px"></div>
+<input id="pw1" type="password" placeholder="Yeni parola (en az 8 karakter)" autocomplete="new-password"><input id="pw2" type="password" placeholder="Yeni parola (tekrar)" autocomplete="new-password"><button onclick="run(changePw)">${pwBtn}</button></div>`;
   const accCard = `<div class="card"><b>ℹ️ Hesap</b><div class="mu" style="margin-top:6px">${esc(S.user.email)}<br>${esc(S.company.name)} · ${esc(ROLE_NAMES[myRole()] || "Kullanıcı")}<br>Altyapı: ${S.demo ? "AviaDoX Tanıtım Demosu (Bellek İçi)" : "Google Firebase"}</div></div>`;
   const delCard = !S.demo
     ? `<div class="card"><b>🗑 Hesabımı sil</b><div class="mu" style="margin:6px 0">Giriş hesabın, profilin, fotoğrafın ve uçuş kayıtların kalıcı olarak silinir. Geri alınamaz. Personel kaydın ve evraklar işletmeye aittir, yöneticin siler. Şirketin tek yöneticisiysen önce başka birini yönetici yap.</div><input id="dx" placeholder="Onay için SİL yaz" autocapitalize="characters"><button class="x" onclick="run(deleteAccount)">Hesabımı kalıcı olarak sil</button></div>`
     : "";
-  return `<div style="margin-top:14px">${photoCard}${pwCard}${accCard}${delCard}</div>`;
+  return `<div style="margin-top:14px">${photoCard}${googleCard}${pwCard}${accCard}${delCard}</div>`;
 }
 
 function setSlotView() {
@@ -3649,16 +3736,36 @@ async function delWorkL(id) {
   render();
   toast("Çalışma kaydı silindi");
 }
+async function doLinkGoogle() {
+  if (!requireOnline()) return;
+  const updated = await AVDB.linkGoogleAccount();
+  if (updated) S.user = updated;
+  render();
+  toast("Google hesabınız başarıyla bağlandı ✔");
+}
+async function doUnlinkGoogle() {
+  if (!requireOnline()) return;
+  const cur = AVDB.currentUser() || S.user;
+  if (cur && !cur.passwordLinked) {
+    return toast("Google bağlantısını kaldırmadan önce aşağıdan hesabınıza bir parola belirlemelisiniz.", true);
+  }
+  if (!(await appConfirm("Google hesabı bağlantısı kaldırılsın mı? Mevcut kullanıcı adı ve parolanızla giriş yapmaya devam edebilirsiniz.", { title: "Google Bağlantısını Kaldır", confirmLabel: "Evet, Kaldır" }))) return;
+  const updated = await AVDB.unlinkGoogleAccount();
+  if (updated) S.user = updated;
+  render();
+  toast("Google hesabı bağlantısı kaldırıldı ✔");
+}
 async function changePw() {
   if (!requireOnline()) return;
   const a = val("pw1"), b = val("pw2");
   if (a.length < 8) return toast("Parola en az 8 karakter olmalı.", true);
   if (a !== b) return toast("Parolalar aynı değil.", true);
-  await AVDB.changePassword(a);
+  const updated = await AVDB.changePassword(a);
+  if (updated) S.user = updated;
   if (S.user && S.user.id) {
     await saveOfflineCredential(S.user.email, S.user.email, a, S.user.id, S.co);
   }
-  render(); toast("Parola değiştirildi (çevrimdışı giriş de güncellendi)");
+  render(); toast("Parola güncellendi (çevrimdışı giriş de güncellendi)");
 }
 async function deleteAccount() {
   if (!requireOnline()) return;

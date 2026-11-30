@@ -19,6 +19,7 @@ import { execFileSync } from "node:child_process";
 
 const ROOT_DIR = process.argv[2] || process.cwd();
 const iosAppDir = path.join(ROOT_DIR, "ios", "App");
+const repoPlistPath = path.join(ROOT_DIR, "ios-config", "GoogleService-Info.plist");
 const plistPath = path.join(iosAppDir, "App", "GoogleService-Info.plist");
 const infoPlistPath = path.join(iosAppDir, "App", "Info.plist");
 const pbxPath = path.join(iosAppDir, "App.xcodeproj", "project.pbxproj");
@@ -26,10 +27,39 @@ const fbCfgPath = path.join(ROOT_DIR, "firebase-applet-config.json");
 const vendorDir = path.join(ROOT_DIR, "www", "vendor");
 const nativeOAuthOut = path.join(vendorDir, "native-oauth.json");
 
+if (!fs.existsSync(plistPath) && fs.existsSync(repoPlistPath) && fs.existsSync(path.dirname(plistPath))) {
+  fs.copyFileSync(repoPlistPath, plistPath);
+}
+
 function extractXmlPlistString(xml, key) {
   const re = new RegExp(`<key>\\s*${key}\\s*</key>\\s*<string>([^<]*)</string>`, "i");
   const m = xml.match(re);
   return m ? m[1].trim() : "";
+}
+
+function readPlistDict(filePath) {
+  try {
+    const out = execFileSync(
+      "python3",
+      [
+        "-c",
+        "import json, plistlib, sys; d=plistlib.load(open(sys.argv[1],'rb')); print(json.dumps({'CLIENT_ID': str(d.get('CLIENT_ID','')), 'REVERSED_CLIENT_ID': str(d.get('REVERSED_CLIENT_ID',''))}))",
+        filePath,
+      ],
+      { encoding: "utf8" }
+    ).trim();
+    return JSON.parse(out);
+  } catch (_) {
+    try {
+      const raw = fs.readFileSync(filePath, "utf8");
+      return {
+        CLIENT_ID: extractXmlPlistString(raw, "CLIENT_ID"),
+        REVERSED_CLIENT_ID: extractXmlPlistString(raw, "REVERSED_CLIENT_ID"),
+      };
+    } catch (_) {
+      return { CLIENT_ID: "", REVERSED_CLIENT_ID: "" };
+    }
+  }
 }
 
 function deriveReversedClientId(clientId) {
@@ -54,12 +84,11 @@ function readIosClientInfo() {
   let iosClientId = String(process.env.IOS_GOOGLE_CLIENT_ID || "").trim();
   let iosReversedClientId = String(process.env.IOS_GOOGLE_REVERSED_CLIENT_ID || "").trim();
 
-  if (fs.existsSync(plistPath)) {
-    const raw = fs.readFileSync(plistPath, "utf8");
-    const plistClientId = extractXmlPlistString(raw, "CLIENT_ID");
-    const plistReversed = extractXmlPlistString(raw, "REVERSED_CLIENT_ID");
-    if (!iosClientId && plistClientId) iosClientId = plistClientId;
-    if (!iosReversedClientId && plistReversed) iosReversedClientId = plistReversed;
+  const srcPlist = fs.existsSync(plistPath) ? plistPath : (fs.existsSync(repoPlistPath) ? repoPlistPath : "");
+  if (srcPlist) {
+    const dict = readPlistDict(srcPlist);
+    if (!iosClientId && dict.CLIENT_ID) iosClientId = String(dict.CLIENT_ID).trim();
+    if (!iosReversedClientId && dict.REVERSED_CLIENT_ID) iosReversedClientId = String(dict.REVERSED_CLIENT_ID).trim();
   }
 
   if (!iosReversedClientId && iosClientId) {

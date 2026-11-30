@@ -37,5 +37,14 @@ AVIADOX_LANG.add("en", {
   "İsim girin.": "Enter a name.",
   "Tüm alanları doldurun.": "Fill in all fields.",
   "şirketinin yöneticisi hesabını onayladığında giriş yapabileceksin. Onaydan sonra aşağıdaki Yenile düğmesine bas.": "You will be able to sign in once the admin of this company approves your account. After approval, press the Refresh button below.",
-  "Hesabın silindi.": "Your account was deleted."
+  "Hesabın silindi.": "Your account was deleted.",
+  "Google ile Giriş Yap": "Sign in with Google",
+  "Google bağlantısı açılıyor…": "Opening Google sign-in…",
+  "Google Hesabını Bağla": "Link Google Account",
+  "Google Bağlantısını Kaldır": "Unlink Google Account",
+  "🔗 Google Hesabı Bağlantısı": "🔗 Google Account Link",
+  "🔗 Mevcut AviaDoX Hesabımı Bağla": "🔗 Link My Existing AviaDoX Account",
+  "Mevcut Hesabımı Google ile Bağla": "Link My Account with Google",
+  "🏢 Mevcut Şirkete Katılım Başvurusu": "🏢 Apply to Join an Existing Company",
+  "Mevcut Şirkete Başvur": "Apply to Company"
 });

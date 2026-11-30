@@ -42,8 +42,12 @@ import {
   getAuth,
   initializeAuth,
   GoogleAuthProvider,
+  EmailAuthProvider,
   signInWithPopup,
   signInWithCredential,
+  linkWithPopup,
+  linkWithCredential,
+  unlink,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -52,6 +56,7 @@ import {
   updateProfile,
   onAuthStateChanged,
   deleteUser,
+  indexedDBLocalPersistence,
   browserLocalPersistence,
   browserPopupRedirectResolver,
   setPersistence,
@@ -59,6 +64,7 @@ import {
 import { SocialLogin } from '@capgo/capacitor-social-login';
 import {
   getFirestore,
+  initializeFirestore,
   collection,
   doc,
   getDoc,
@@ -83,11 +89,29 @@ const firebaseConfig = ${JSON.stringify(firebaseCfg)};
 const nativeOAuthConfig = ${JSON.stringify(nativeOAuth)};
 
 const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
-const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const isNativeCap = typeof window !== 'undefined'
+  && window.Capacitor
+  && typeof window.Capacitor.isNativePlatform === 'function'
+  && window.Capacitor.isNativePlatform();
+
+let db;
+if (isNativeCap) {
+  try {
+    db = initializeFirestore(app, {
+      experimentalForceLongPolling: true,
+      useFetchStreams: false,
+    }, firebaseConfig.firestoreDatabaseId);
+  } catch (_) {
+    db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+} else {
+  db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+}
+
 let auth;
 try {
   auth = initializeAuth(app, {
-    persistence: browserLocalPersistence,
+    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
     popupRedirectResolver: browserPopupRedirectResolver,
   });
 } catch (_) {
@@ -108,6 +132,24 @@ async function createAuthUserIsolated(email, password, displayName) {
     const userEmail = cred.user.email || email;
     await signOut(secAuth).catch(() => {});
     return { uid, email: userEmail, displayName: displayName || '' };
+  } finally {
+    await deleteApp(secApp).catch(() => {});
+  }
+}
+
+async function verifyCredentialsIsolated(email, password) {
+  const secName = 'verify_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+  const secApp = initializeApp(firebaseConfig, secName);
+  const secAuth = getAuth(secApp);
+  try {
+    const cred = await signInWithEmailAndPassword(secAuth, email, password);
+    const out = {
+      uid: cred.user.uid,
+      email: cred.user.email || email,
+      providers: Array.isArray(cred.user.providerData) ? cred.user.providerData.map((p) => p.providerId) : [],
+    };
+    await signOut(secAuth).catch(() => {});
+    return out;
   } finally {
     await deleteApp(secApp).catch(() => {});
   }
@@ -169,12 +211,17 @@ window.AVFB = {
   testConnection,
   authApi: {
     GoogleAuthProvider,
+    EmailAuthProvider,
     browserPopupRedirectResolver,
     signInWithPopup,
     signInWithCredential,
+    linkWithPopup,
+    linkWithCredential,
+    unlink,
     signInWithEmailAndPassword,
     createUserWithEmailAndPassword,
     createAuthUserIsolated,
+    verifyCredentialsIsolated,
     sendEmailVerification,
     signOut,
     updatePassword,

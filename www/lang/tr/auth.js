@@ -38,5 +38,14 @@ AVIADOX_LANG.add("tr", {
   "İsim girin.": "İsim girin.",
   "Tüm alanları doldurun.": "Tüm alanları doldurun.",
   "şirketinin yöneticisi hesabını onayladığında giriş yapabileceksin. Onaydan sonra aşağıdaki Yenile düğmesine bas.": "şirketinin yöneticisi hesabını onayladığında giriş yapabileceksin. Onaydan sonra aşağıdaki Yenile düğmesine bas.",
-  "Hesabın silindi.": "Hesabın silindi."
+  "Hesabın silindi.": "Hesabın silindi.",
+  "Google ile Giriş Yap": "Google ile Giriş Yap",
+  "Google bağlantısı açılıyor…": "Google bağlantısı açılıyor…",
+  "Google Hesabını Bağla": "Google Hesabını Bağla",
+  "Google Bağlantısını Kaldır": "Google Bağlantısını Kaldır",
+  "🔗 Google Hesabı Bağlantısı": "🔗 Google Hesabı Bağlantısı",
+  "🔗 Mevcut AviaDoX Hesabımı Bağla": "🔗 Mevcut AviaDoX Hesabımı Bağla",
+  "Mevcut Hesabımı Google ile Bağla": "Mevcut Hesabımı Google ile Bağla",
+  "🏢 Mevcut Şirkete Katılım Başvurusu": "🏢 Mevcut Şirkete Katılım Başvurusu",
+  "Mevcut Şirkete Başvur": "Mevcut Şirkete Başvur"
 });

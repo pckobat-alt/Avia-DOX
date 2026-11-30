@@ -13,12 +13,19 @@ const AVDB = (() => {
 
   function normUser(u) {
     if (!u) return null;
+    const pdata = Array.isArray(u.providerData) ? u.providerData : [];
+    const providers = pdata.map((p) => p && p.providerId).filter(Boolean);
+    const googleProv = pdata.find((p) => p && p.providerId === "google.com") || null;
     return {
       id: u.uid,
       uid: u.uid,
       email: u.email || "",
       displayName: u.displayName || "",
       emailVerified: !!u.emailVerified,
+      providers,
+      googleLinked: providers.includes("google.com"),
+      passwordLinked: providers.includes("password"),
+      googleEmail: (googleProv && googleProv.email) || "",
       user_metadata: { full_name: u.displayName || "" },
     };
   }
@@ -196,7 +203,7 @@ const AVDB = (() => {
     return null;
   }
 
-  async function signInWithGoogleNative(F) {
+  async function getNativeGoogleCredential(F) {
     const plugin = getSocialLoginPlugin(F);
     if (!plugin) {
       throw new Error("Yerel Google Sign-In eklentisi bu derlemede hazır değil. Lütfen güncel uygulama paketini kurun.");
@@ -247,7 +254,11 @@ const AVDB = (() => {
       throw new Error("Google hesabından kimlik doğrulama belirteci (idToken) alınamadı.");
     }
 
-    const credential = F.authApi.GoogleAuthProvider.credential(idToken, accessToken || null);
+    return F.authApi.GoogleAuthProvider.credential(idToken, accessToken || null);
+  }
+
+  async function signInWithGoogleNative(F) {
+    const credential = await getNativeGoogleCredential(F);
     const cred = await withAuthTimeout(
       F.authApi.signInWithCredential(F.auth, credential),
       30000,
@@ -271,6 +282,118 @@ const AVDB = (() => {
       "Google giriş penceresi yanıt vermedi. Tekrar deneyin."
     );
     return normUser(cred.user);
+  }
+
+  async function linkGoogleAccount(loginHint) {
+    const F = fb();
+    if (!F || !F.auth.currentUser) throw new Error("Oturum bulunamadı.");
+    ensureConnectionTest();
+    const curNorm = normUser(F.auth.currentUser);
+    if (curNorm && curNorm.googleLinked) {
+      const err = new Error("Bu hesap zaten bir Google hesabına bağlı.");
+      err.code = "auth/provider-already-linked";
+      throw err;
+    }
+    if (isNativePlatform()) {
+      const credential = await getNativeGoogleCredential(F);
+      const cred = await withAuthTimeout(
+        F.authApi.linkWithCredential(F.auth.currentUser, credential),
+        30000,
+        "Google hesabı bağlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin."
+      );
+      return normUser(cred.user);
+    }
+    const provider = new F.authApi.GoogleAuthProvider();
+    const params = { prompt: "select_account" };
+    if (loginHint) params.login_hint = String(loginHint).trim();
+    provider.setCustomParameters(params);
+    const cred = await withAuthTimeout(
+      F.authApi.linkWithPopup(F.auth.currentUser, provider, F.authApi.browserPopupRedirectResolver),
+      90000,
+      "Google hesap bağlama penceresi yanıt vermedi. Tekrar deneyin."
+    );
+    return normUser(cred.user);
+  }
+
+  async function unlinkGoogleAccount() {
+    const F = fb();
+    if (!F || !F.auth.currentUser) throw new Error("Oturum bulunamadı.");
+    const curNorm = normUser(F.auth.currentUser);
+    if (!curNorm || !curNorm.googleLinked) {
+      const err = new Error("Bağlı Google hesabı bulunamadı.");
+      err.code = "auth/no-such-provider";
+      throw err;
+    }
+    if (!curNorm.passwordLinked) {
+      throw new Error("Google bağlantısını kaldırmadan önce hesabınıza bir parola belirlemelisiniz.");
+    }
+    await F.authApi.unlink(F.auth.currentUser, "google.com");
+    if (isNativePlatform()) {
+      const plugin = getSocialLoginPlugin(F);
+      if (plugin && typeof plugin.logout === "function") {
+        await plugin.logout({ provider: "google" }).catch(() => {});
+      }
+    }
+    return normUser(F.auth.currentUser);
+  }
+
+  async function linkExistingAccountToCurrentGoogle(rawUsername, password, authDomain) {
+    const F = fb();
+    if (!F || !F.auth.currentUser) throw new Error("Aktif Google oturumu bulunamadı.");
+    if (typeof F.authApi.verifyCredentialsIsolated !== "function") {
+      throw new Error("Hesap bağlama özelliği bu derlemede hazır değil. Lütfen sayfayı yenileyin.");
+    }
+    const googleUser = F.auth.currentUser;
+    const googleNorm = normUser(googleUser);
+    const existingProfile = await getProfile(googleUser.uid).catch(() => null);
+    if (existingProfile) {
+      throw new Error("Bu Google hesabı zaten bir şirket profiline bağlı.");
+    }
+
+    const uClean = String(rawUsername || "").trim();
+    const domain = String(authDomain || (typeof AERODOX !== "undefined" && AERODOX.AUTH_DOMAIN) || "aerodox.app");
+    if (!uClean || !password) throw new Error("Kullanıcı adı ve parolayı girin.");
+
+    let targetEmail = uClean;
+    if (!uClean.includes("@")) {
+      try {
+        targetEmail = await withAuthTimeout(
+          resolveLoginEmail(uClean.toLowerCase(), domain),
+          3500,
+          "__alias_timeout__"
+        );
+      } catch (e) {
+        if (e && e.message === "Kullanıcı adı veya parola hatalı.") throw e;
+        targetEmail = `${uClean.toLowerCase()}@${domain}`;
+      }
+    }
+
+    // 1. Mevcut kullanıcı adı ve parolayı ayrı Firebase örneğinde doğrula (Google oturumunu bozmadan)
+    await withAuthTimeout(
+      F.authApi.verifyCredentialsIsolated(targetEmail, password),
+      15000,
+      "İnternet bağlantısı zaman aşımına uğradı."
+    );
+
+    const googleEmail = (googleNorm && googleNorm.googleEmail) || googleUser.email || "";
+
+    // 2. Profilsiz geçici Google kaydını silerek Google kimliğini serbest bırak
+    await F.authApi.deleteUser(googleUser);
+
+    // 3. Mevcut AviaDoX hesabına giriş yap
+    const signedIn = await withAuthTimeout(
+      F.authApi.signInWithEmailAndPassword(F.auth, targetEmail, password),
+      15000,
+      "Mevcut hesaba giriş yapılırken bağlantı zaman aşımına uğradı."
+    );
+
+    // 4. Google hesabını mevcut hesaba bağla
+    try {
+      const linkedUser = await linkGoogleAccount(googleEmail);
+      return { user: linkedUser, email: targetEmail, linked: true };
+    } catch (linkErr) {
+      return { user: normUser(signedIn.user), email: targetEmail, linked: false, linkError: linkErr };
+    }
   }
 
   async function sendVerificationEmail() {
@@ -321,7 +444,14 @@ const AVDB = (() => {
   async function changePassword(newPassword) {
     const F = fb();
     if (!F || !F.auth.currentUser) throw new Error("Oturum bulunamadı.");
-    await F.authApi.updatePassword(F.auth.currentUser, newPassword);
+    const curNorm = normUser(F.auth.currentUser);
+    if (curNorm && !curNorm.passwordLinked && F.authApi.EmailAuthProvider && F.authApi.linkWithCredential && F.auth.currentUser.email) {
+      const cred = F.authApi.EmailAuthProvider.credential(F.auth.currentUser.email, newPassword);
+      await F.authApi.linkWithCredential(F.auth.currentUser, cred);
+    } else {
+      await F.authApi.updatePassword(F.auth.currentUser, newPassword);
+    }
+    return normUser(F.auth.currentUser);
   }
 
   async function deleteAuthUser() {
@@ -2621,6 +2751,9 @@ const AVDB = (() => {
     onAuthChange,
     signIn,
     signInWithGoogle,
+    linkGoogleAccount,
+    unlinkGoogleAccount,
+    linkExistingAccountToCurrentGoogle,
     sendVerificationEmail,
     reloadCurrentUser,
     isSuperAdminUser,
