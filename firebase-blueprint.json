@@ -432,6 +432,26 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["announcement_id", "scope", "company_id", "target_all_companies", "target_company_ids", "file_name", "file_mime", "file_data", "file_size", "uploaded_by", "createdAt"]
+    },
+    "AnnouncementRead": {
+      "title": "AnnouncementRead",
+      "description": "Per-user Firestore read and dismiss receipt for an Announcement (deterministic ID: {announcementId}_{userId})",
+      "type": "object",
+      "properties": {
+        "announcement_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["platform", "company"] },
+        "company_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "company_name": { "type": "string", "maxLength": 120 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "user_role": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "read": { "type": "boolean" },
+        "dismissed": { "type": "boolean" },
+        "read_at_iso": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "readAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["announcement_id", "scope", "company_id", "user_id", "user_name", "user_role", "read", "dismissed", "read_at_iso", "readAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -530,6 +550,10 @@
     "/announcement_files/{fileId}": {
       "schema": { "$ref": "#/entities/AnnouncementFile" },
       "description": "Image and file attachments linked to announcements"
+    },
+    "/announcement_reads/{readId}": {
+      "schema": { "$ref": "#/entities/AnnouncementRead" },
+      "description": "Per-user read and dismiss status records for announcements, enabling Panel filtering and manager read receipts"
     }
   }
 }

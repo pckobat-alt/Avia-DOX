@@ -9,6 +9,7 @@ const AVANN = (() => {
 
   const SEEN_PREFIX = "aviadox-ann-seen-v1:";
   const DISMISSED_PREFIX = "aviadox-ann-dismissed-v1:";
+  const READS_CACHE_PREFIX = "aviadox-ann-reads-v1:";
   const MAX_ATTACH = 4;
 
   const CAT_LABELS = {
@@ -28,7 +29,12 @@ const AVANN = (() => {
 
   const state = {
     unsub: null,
+    myReadsUnsub: null,
+    mgrReadsUnsub: null,
     fileCache: new Map(),      // fileId -> { file_data, file_name, file_mime }
+    myReads: new Map(),        // annId -> readDoc
+    allReadsByAnn: new Map(),  // annId -> readDoc[]
+    lastAnnouncements: new Map(), // annId -> ann
     pendingFiles: {
       platform: [],            // File[]
       company: [],             // File[]
@@ -41,6 +47,11 @@ const AVANN = (() => {
     platTargetAll: true,
     platCoQuery: "",
     lightboxId: null,
+    expandedIds: new Set(),
+    sessionOpenedIds: new Set(),
+    openStatsIds: new Set(),
+    showReadInPanel: false,
+    ctx: null,                 // { uid, coId, companyName, userName, userRole, isDemo, onRender }
     pushTokenBound: false,
     lastTokenCtx: null,
   };
@@ -104,7 +115,7 @@ const AVANN = (() => {
     return !!(ann && ann.active !== false && !isExpired(ann));
   }
 
-  function getDismissedSet(uid) {
+  function getLegacyDismissedSet(uid) {
     const out = new Set();
     if (!uid) return out;
     try {
@@ -114,23 +125,207 @@ const AVANN = (() => {
     return out;
   }
 
+  function loadLocalReadsMap(uid) {
+    const out = {};
+    if (!uid) return out;
+    try {
+      const raw = JSON.parse(localStorage.getItem(READS_CACHE_PREFIX + uid) || "{}");
+      if (raw && typeof raw === "object") return raw;
+    } catch (_) {}
+    return out;
+  }
+
+  function saveLocalReadsMap(uid, mapObj) {
+    if (!uid || !mapObj) return;
+    try {
+      const keys = Object.keys(mapObj);
+      if (keys.length > 400) {
+        keys.sort((a, b) => String((mapObj[b] && mapObj[b].read_at_iso) || "").localeCompare(String((mapObj[a] && mapObj[a].read_at_iso) || "")));
+        keys.slice(400).forEach((k) => { delete mapObj[k]; });
+      }
+      localStorage.setItem(READS_CACHE_PREFIX + uid, JSON.stringify(mapObj));
+    } catch (_) {}
+  }
+
+  function hydrateLocalReads(uid) {
+    state.myReads.clear();
+    if (!uid) return;
+    const cached = loadLocalReadsMap(uid);
+    Object.keys(cached).forEach((annId) => {
+      if (cached[annId] && cached[annId].read) state.myReads.set(String(annId), cached[annId]);
+    });
+    // Eski yerel kapatma kayıtlarını geri getirilebilir 'okundu' durumuna dönüştür
+    getLegacyDismissedSet(uid).forEach((annId) => {
+      if (!state.myReads.has(annId)) {
+        state.myReads.set(annId, {
+          announcement_id: annId,
+          user_id: uid,
+          read: true,
+          dismissed: true,
+          read_at_iso: "",
+          legacy: true,
+        });
+      }
+    });
+  }
+
+  function indexAllReads(rows) {
+    state.allReadsByAnn.clear();
+    (Array.isArray(rows) ? rows : []).forEach((r) => {
+      if (!r || !r.announcement_id || !r.read) return;
+      const aid = String(r.announcement_id);
+      if (!state.allReadsByAnn.has(aid)) state.allReadsByAnn.set(aid, []);
+      state.allReadsByAnn.get(aid).push(r);
+    });
+    state.allReadsByAnn.forEach((arr) => {
+      arr.sort((a, b) => String(b.read_at_iso || "").localeCompare(String(a.read_at_iso || "")));
+    });
+  }
+
+  function upsertIntoAllReads(rec) {
+    if (!rec || !rec.announcement_id || !rec.user_id) return;
+    const aid = String(rec.announcement_id);
+    const list = state.allReadsByAnn.get(aid) || [];
+    const idx = list.findIndex((x) => x.user_id === rec.user_id);
+    if (idx >= 0) list[idx] = { ...list[idx], ...rec };
+    else list.unshift(rec);
+    list.sort((a, b) => String(b.read_at_iso || "").localeCompare(String(a.read_at_iso || "")));
+    state.allReadsByAnn.set(aid, list);
+  }
+
+  function getReadRecord(uid, annId) {
+    const key = String(annId || "");
+    if (!key) return null;
+    if (state.myReads.has(key)) return state.myReads.get(key);
+    if (uid) {
+      const local = loadLocalReadsMap(uid);
+      if (local[key] && local[key].read) {
+        state.myReads.set(key, local[key]);
+        return local[key];
+      }
+      if (getLegacyDismissedSet(uid).has(key)) {
+        const rec = { announcement_id: key, user_id: uid, read: true, dismissed: true, read_at_iso: "", legacy: true };
+        state.myReads.set(key, rec);
+        return rec;
+      }
+    }
+    return null;
+  }
+
+  function isReadByUser(uid, annId) {
+    const rec = getReadRecord(uid, annId);
+    return !!(rec && rec.read);
+  }
+
   function isDismissed(uid, annId) {
-    if (!uid || !annId) return false;
-    return getDismissedSet(uid).has(String(annId));
+    const rec = getReadRecord(uid, annId);
+    return !!(rec && rec.dismissed);
+  }
+
+  function triggerRender() {
+    if (state.ctx && typeof state.ctx.onRender === "function") {
+      state.ctx.onRender();
+    } else if (typeof window.render === "function") {
+      window.render();
+    }
+  }
+
+  function recordRead(annId, dismissed, explicitUid) {
+    const id = String(annId || "");
+    if (!id) return Promise.resolve(null);
+    const ctx = state.ctx || {};
+    const uid = String(explicitUid || ctx.uid || "");
+    const ann = state.lastAnnouncements.get(id) || {};
+    const existing = state.myReads.get(id);
+    const nowIso = (existing && existing.read_at_iso) || new Date().toISOString();
+    const nextDismissed = !!dismissed || !!(existing && existing.dismissed);
+    const coId = String(ctx.coId || ann.company_id || "");
+    const rec = {
+      id: uid ? `${id}_${uid}` : id,
+      announcement_id: id,
+      scope: ann.scope === "platform" ? "platform" : "company",
+      company_id: coId,
+      company_name: String(ctx.companyName || ""),
+      user_id: uid,
+      user_name: String(ctx.userName || "Kullanıcı"),
+      user_role: String(ctx.userRole || "Personel"),
+      read: true,
+      dismissed: nextDismissed,
+      read_at_iso: nowIso,
+      pendingSync: !ctx.isDemo,
+    };
+
+    state.myReads.set(id, rec);
+    if (uid) {
+      const local = loadLocalReadsMap(uid);
+      local[id] = rec;
+      saveLocalReadsMap(uid, local);
+    }
+    upsertIntoAllReads(rec);
+
+    if (ctx.isDemo || !uid || !coId || typeof AVDB === "undefined" || !AVDB.isReady() || typeof AVDB.markAnnouncementRead !== "function") {
+      return Promise.resolve(rec);
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return Promise.resolve(rec);
+    }
+
+    return AVDB.markAnnouncementRead({
+      announcement_id: id,
+      scope: rec.scope,
+      company_id: coId,
+      company_name: rec.company_name,
+      user_name: rec.user_name,
+      user_role: rec.user_role,
+      dismissed: nextDismissed,
+      read_at_iso: nowIso,
+    }).then((saved) => {
+      const synced = { ...rec, ...(saved || {}), pendingSync: false };
+      state.myReads.set(id, synced);
+      const local = loadLocalReadsMap(uid);
+      local[id] = synced;
+      saveLocalReadsMap(uid, local);
+      return synced;
+    }).catch(() => rec);
+  }
+
+  function flushPendingReads() {
+    const ctx = state.ctx || {};
+    if (ctx.isDemo || !ctx.uid || !ctx.coId || typeof AVDB === "undefined" || !AVDB.isReady() || typeof AVDB.markAnnouncementRead !== "function") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    const local = loadLocalReadsMap(ctx.uid);
+    Object.keys(local).forEach((annId) => {
+      const item = local[annId];
+      if (!item || !item.pendingSync) return;
+      AVDB.markAnnouncementRead({
+        announcement_id: annId,
+        scope: item.scope === "platform" ? "platform" : "company",
+        company_id: item.company_id || ctx.coId,
+        company_name: item.company_name || ctx.companyName || "",
+        user_name: item.user_name || ctx.userName || "Kullanıcı",
+        user_role: item.user_role || ctx.userRole || "Personel",
+        dismissed: !!item.dismissed,
+        read_at_iso: item.read_at_iso || new Date().toISOString(),
+      }).then(() => {
+        const cur = loadLocalReadsMap(ctx.uid);
+        if (cur[annId]) {
+          cur[annId].pendingSync = false;
+          saveLocalReadsMap(ctx.uid, cur);
+        }
+      }).catch(() => {});
+    });
   }
 
   function dismissAnnouncement(uid, annId) {
-    if (!uid || !annId) return;
-    const set = getDismissedSet(uid);
-    set.add(String(annId));
-    const arr = [...set].slice(-400);
-    try { localStorage.setItem(DISMISSED_PREFIX + uid, JSON.stringify(arr)); } catch (_) {}
+    if (!annId) return;
+    const key = String(annId);
+    state.expandedIds.delete(key);
+    state.sessionOpenedIds.delete(key);
+    recordRead(key, true, uid);
   }
 
   function matchesUserForPanel(ann, profile, staffRec, companyId) {
     if (!ann || !isActiveAndValid(ann)) return false;
-    const uid = profile && profile.id ? String(profile.id) : "";
-    if (uid && isDismissed(uid, ann.id)) return false;
     const role = (profile && profile.role) || "staff";
     const isMgrRole = role !== "staff";
 
@@ -169,28 +364,101 @@ const AVANN = (() => {
     if (typeof state.unsub === "function") {
       try { state.unsub(); } catch (_) {}
     }
+    if (typeof state.myReadsUnsub === "function") {
+      try { state.myReadsUnsub(); } catch (_) {}
+    }
+    if (typeof state.mgrReadsUnsub === "function") {
+      try { state.mgrReadsUnsub(); } catch (_) {}
+    }
     state.unsub = null;
+    state.myReadsUnsub = null;
+    state.mgrReadsUnsub = null;
+    state.expandedIds.clear();
+    state.sessionOpenedIds.clear();
+    state.openStatsIds.clear();
+    state.showReadInPanel = false;
+    state.myReads.clear();
+    state.allReadsByAnn.clear();
+    state.lastAnnouncements.clear();
+    state.ctx = null;
   }
 
-  function startPlatformWatch(onUpdate) {
+  function setDemoContext(opts) {
+    stopWatch();
+    if (!opts) return;
+    state.ctx = {
+      uid: String(opts.uid || ""),
+      coId: String(opts.coId || ""),
+      companyName: String(opts.companyName || ""),
+      userName: String(opts.userName || "Demo Kullanıcı"),
+      userRole: String(opts.userRole || "Yönetici"),
+      isDemo: true,
+      onRender: typeof opts.onRender === "function" ? opts.onRender : null,
+    };
+    if (Array.isArray(opts.demoReads)) {
+      indexAllReads(opts.demoReads);
+      opts.demoReads.forEach((r) => {
+        if (r && r.user_id === state.ctx.uid && r.read) {
+          state.myReads.set(String(r.announcement_id), r);
+        }
+      });
+    }
+  }
+
+  function setOfflineContext(opts) {
+    if (!opts || !opts.uid) return;
+    state.ctx = {
+      uid: String(opts.uid),
+      coId: String(opts.coId || ""),
+      companyName: String(opts.companyName || ""),
+      userName: String(opts.userName || "Kullanıcı"),
+      userRole: String(opts.userRole || "Personel"),
+      isDemo: false,
+      onRender: typeof opts.onRender === "function" ? opts.onRender : null,
+    };
+    hydrateLocalReads(state.ctx.uid);
+  }
+
+  function startPlatformWatch(onUpdate, onReadsUpdate) {
     stopWatch();
     if (typeof AVDB === "undefined" || !AVDB.isReady()) return;
     state.unsub = AVDB.watchPlatformAnnouncements((list) => {
+      (list || []).forEach((a) => { if (a && a.id) state.lastAnnouncements.set(String(a.id), a); });
       if (typeof onUpdate === "function") onUpdate(list || []);
     });
+    if (typeof AVDB.watchPlatformAnnouncementReads === "function") {
+      state.mgrReadsUnsub = AVDB.watchPlatformAnnouncementReads((rows) => {
+        indexAllReads(rows);
+        if (typeof onReadsUpdate === "function") onReadsUpdate(rows || []);
+      });
+    }
   }
 
   function startUserWatch(opts) {
     stopWatch();
     if (typeof AVDB === "undefined" || !AVDB.isReady() || !opts || !opts.coId || !opts.uid) return;
-    const uid = opts.uid;
+    const uid = String(opts.uid);
     const isMgr = !!opts.isCompanyManager;
+    const canMgrAnn = !!opts.canManageAnnouncements;
+    state.ctx = {
+      uid,
+      coId: String(opts.coId),
+      companyName: String(opts.companyName || ""),
+      userName: String(opts.userName || "Kullanıcı"),
+      userRole: String(opts.userRole || "Personel"),
+      isDemo: false,
+      onRender: typeof opts.onRender === "function" ? opts.onRender : null,
+    };
+    hydrateLocalReads(uid);
+    flushPendingReads();
+
     let firstSnap = true;
     const notifiedIds = new Set();
 
     state.unsub = AVDB.watchMyAnnouncements(opts.coId, isMgr, (list) => {
       const items = Array.isArray(list) ? list : [];
-      const matching = items.filter((a) => matchesUserForPanel(a, opts.getProfile(), opts.getStaff(), opts.coId));
+      items.forEach((a) => { if (a && a.id) state.lastAnnouncements.set(String(a.id), a); });
+      const matching = items.filter((a) => matchesUserForPanel(a, opts.getProfile(), opts.getStaff(), opts.coId) && !isReadByUser(uid, a.id));
       const seenIso = getSeenIso(uid);
       let newestIso = seenIso;
 
@@ -201,8 +469,6 @@ const AVANN = (() => {
 
       if (firstSnap) {
         firstSnap = false;
-        // İlk bağlantıda cihazda son görülme kaydı yoksa mevcutları baz al (girişte eski duyuru spamı olmasın);
-        // daha önce giriş yapılmışsa ve çevrimdışıyken yeni duyuru gelmişse en güncel yeniyi anlık bildir.
         if (!seenIso) {
           setSeenIso(uid, newestIso || new Date().toISOString());
         } else {
@@ -231,6 +497,39 @@ const AVANN = (() => {
 
       if (typeof opts.onUpdate === "function") opts.onUpdate(items);
     });
+
+    if (typeof AVDB.watchMyAnnouncementReads === "function") {
+      state.myReadsUnsub = AVDB.watchMyAnnouncementReads(uid, (rows) => {
+        const local = loadLocalReadsMap(uid);
+        const mergedMap = new Map();
+        // Keep pending offline writes + legacy dismissals while preferring live Firestore docs
+        Object.keys(local).forEach((aid) => {
+          if (local[aid] && local[aid].pendingSync) mergedMap.set(aid, local[aid]);
+        });
+        getLegacyDismissedSet(uid).forEach((aid) => {
+          if (!mergedMap.has(aid)) {
+            mergedMap.set(aid, { announcement_id: aid, user_id: uid, read: true, dismissed: true, read_at_iso: "", legacy: true });
+          }
+        });
+        (Array.isArray(rows) ? rows : []).forEach((r) => {
+          if (r && r.announcement_id && r.read) {
+            const aid = String(r.announcement_id);
+            mergedMap.set(aid, { ...r, pendingSync: false });
+            local[aid] = { ...r, pendingSync: false };
+          }
+        });
+        state.myReads = mergedMap;
+        saveLocalReadsMap(uid, local);
+        if (typeof opts.onReadsUpdate === "function") opts.onReadsUpdate(rows || []);
+      });
+    }
+
+    if (canMgrAnn && typeof AVDB.watchCompanyAnnouncementReads === "function") {
+      state.mgrReadsUnsub = AVDB.watchCompanyAnnouncementReads(opts.coId, (rows) => {
+        indexAllReads(rows);
+        if (typeof opts.onReadsUpdate === "function") opts.onReadsUpdate(rows || []);
+      });
+    }
   }
 
   function notifyIncoming(ann) {
@@ -324,7 +623,10 @@ const AVANN = (() => {
         }),
       });
       if (!res.ok) return null;
-      return await res.json();
+      const ct = String((res.headers && res.headers.get("content-type")) || "").toLowerCase();
+      const raw = await res.text().catch(() => "");
+      if (!raw || /^\s*</.test(raw) || (ct && !ct.includes("json"))) return null;
+      return JSON.parse(raw);
     } catch (_) {
       return null;
     }
@@ -354,6 +656,7 @@ const AVANN = (() => {
     const root = container || document;
     const imgs = root.querySelectorAll("img[data-ann-img]");
     imgs.forEach((img) => {
+      if (img.closest && img.closest(".ann-detail[hidden]")) return;
       const fid = img.getAttribute("data-ann-img");
       if (!fid || img.dataset.loaded === "1") return;
       img.dataset.loaded = "1";
@@ -473,58 +776,229 @@ const AVANN = (() => {
     return state.pendingFiles[key];
   }
 
-  /* ---------- 1. Panel Sabit Kırmızı-Beyaz Duyuru Kartları (Kapatılamaz) ---------- */
-  function renderPanelCards(allAnnouncements, profile, staffRec, companyId) {
-    const visible = (allAnnouncements || []).filter((a) => matchesUserForPanel(a, profile, staffRec, companyId));
-    if (!visible.length) return "";
+  /* ---------- 1. Panel Mat Kırmızı-Beyaz Akordeon Duyuru Kartları & Okundu Filtresi ---------- */
+  function toggleShowReadInPanel() {
+    state.showReadInPanel = !state.showReadInPanel;
+    triggerRender();
+  }
 
-    const cards = visible.map((a) => {
-      const cat = CAT_LABELS[a.category] || "Duyuru";
-      const srcLabel = a.scope === "platform"
-        ? `Platform ${cat}`
-        : `Şirket ${cat}`;
-      const audienceLabel = a.scope === "platform"
-        ? (a.target_all_companies ? "Tüm Şirketler" : "Seçili Şirket")
-        : (GROUP_LABELS[a.target_group] || "Tüm Çalışanlar");
-      const when = fmtDateTR(a.created_at_iso || a.created_at);
-      const metaLine = [srcLabel, audienceLabel, a.created_by_name, when].filter(Boolean).join(" · ");
+  function togglePanelCard(annId, btnEl) {
+    const id = String(annId || "");
+    if (!id) return;
+    const uid = (state.ctx && state.ctx.uid) || "";
+    const willOpen = !state.expandedIds.has(id);
 
-      const atts = Array.isArray(a.attachments) ? a.attachments : [];
-      const imgs = atts.filter((x) => x && (x.is_image || /^image\//i.test(x.mime || "")));
-      const docs = atts.filter((x) => x && !(x.is_image || /^image\//i.test(x.mime || "")));
+    if (willOpen) {
+      state.expandedIds.add(id);
+      const alreadyRead = isReadByUser(uid, id);
+      if (!alreadyRead) {
+        // Okunmamış duyuru açıldığında okurken aniden kaybolmasın, anında Firestore'a okundu yazılsın
+        state.sessionOpenedIds.add(id);
+        recordRead(id, false, uid);
+      }
+    } else {
+      state.expandedIds.delete(id);
+      if (state.sessionOpenedIds.has(id)) {
+        state.sessionOpenedIds.delete(id);
+        triggerRender();
+        return;
+      }
+    }
 
-      const imgsHtml = imgs.length ? `<div class="ann-img-grid">${imgs.map((im) => {
-        const cached = state.fileCache.get(im.id);
-        const srcAttr = cached && cached.file_data ? ` src="${escHtml(cached.file_data)}"` : "";
-        const readyCls = cached && cached.file_data ? " is-ready" : "";
-        return `<button type="button" class="ann-img-thumb" onclick="AVANN.openFile('${jsStr(im.id)}','${jsStr(im.name)}','${jsStr(im.mime)}')" title="Görseli büyüt">
-          <img data-ann-img="${escHtml(im.id)}"${srcAttr} class="${readyCls}" alt="${escHtml(im.name || "Duyuru görseli")}" referrerpolicy="no-referrer">
-          <span class="ann-img-cap">${escHtml(im.name || "Görsel")}</span>
-        </button>`;
-      }).join("")}</div>` : "";
+    const card = (btnEl && btnEl.closest)
+      ? btnEl.closest(".ann-card")
+      : document.querySelector(`.ann-card[data-ann-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id}"]`);
+    if (!card) return;
 
-      const docsHtml = docs.length ? `<div class="ann-files">${docs.map((dc) => `
-        <button type="button" class="ann-file-btn" onclick="run(()=>AVANN.openFile('${jsStr(dc.id)}','${jsStr(dc.name)}','${jsStr(dc.mime)}'))">
-          <span>📎 ${escHtml(dc.name || "Dosya")}${dc.size ? ` (${escHtml(fmtBytes(dc.size))})` : ""}</span>
-          <span class="ann-file-act">Aç</span>
-        </button>`).join("")}</div>` : "";
+    const toggleBtn = btnEl || card.querySelector(".ann-toggle");
+    const detail = card.querySelector(".ann-detail");
+    card.classList.toggle("is-open", willOpen);
+    if (toggleBtn) toggleBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+    if (detail) detail.hidden = !willOpen;
+    if (willOpen) hydrateInlineImages(card);
+  }
 
-      const expNote = a.expires_at ? `<div class="ann-exp">Geçerlilik: ${escHtml(a.expires_at)}</div>` : "";
+  function renderSinglePanelCard(a, isReadStyle, readRec) {
+    const idStr = String(a.id || "");
+    const isOpen = state.expandedIds.has(idStr);
+    const bodyDomId = `ann-body-${idStr.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
 
-      return `<article class="ann-card" role="region" aria-label="${escHtml(a.title)}">
+    const cat = CAT_LABELS[a.category] || "Duyuru";
+    const srcLabel = a.scope === "platform"
+      ? `Platform ${cat}`
+      : `Şirket ${cat}`;
+    const audienceLabel = a.scope === "platform"
+      ? (a.target_all_companies ? "Tüm Şirketler" : "Seçili Şirket")
+      : (GROUP_LABELS[a.target_group] || "Tüm Çalışanlar");
+    const when = fmtDateTR(a.created_at_iso || a.created_at);
+    const metaLine = [srcLabel, audienceLabel, a.created_by_name, when].filter(Boolean).join(" · ");
+
+    const atts = Array.isArray(a.attachments) ? a.attachments : [];
+    const imgs = atts.filter((x) => x && (x.is_image || /^image\//i.test(x.mime || "")));
+    const docs = atts.filter((x) => x && !(x.is_image || /^image\//i.test(x.mime || "")));
+
+    const imgsHtml = imgs.length ? `<div class="ann-img-grid">${imgs.map((im) => {
+      const cached = state.fileCache.get(im.id);
+      const srcAttr = cached && cached.file_data ? ` src="${escHtml(cached.file_data)}"` : "";
+      const readyCls = cached && cached.file_data ? " is-ready" : "";
+      return `<button type="button" class="ann-img-thumb" onclick="AVANN.openFile('${jsStr(im.id)}','${jsStr(im.name)}','${jsStr(im.mime)}')" title="Görseli büyüt">
+        <img data-ann-img="${escHtml(im.id)}"${srcAttr} class="${readyCls}" alt="${escHtml(im.name || "Duyuru görseli")}" referrerpolicy="no-referrer">
+        <span class="ann-img-cap">${escHtml(im.name || "Görsel")}</span>
+      </button>`;
+    }).join("")}</div>` : "";
+
+    const docsHtml = docs.length ? `<div class="ann-files">${docs.map((dc) => `
+      <button type="button" class="ann-file-btn" onclick="run(()=>AVANN.openFile('${jsStr(dc.id)}','${jsStr(dc.name)}','${jsStr(dc.mime)}'))">
+        <span>📎 ${escHtml(dc.name || "Dosya")}${dc.size ? ` (${escHtml(fmtBytes(dc.size))})` : ""}</span>
+        <span class="ann-file-act">Aç</span>
+      </button>`).join("")}</div>` : "";
+
+    const expNote = a.expires_at ? `<div class="ann-exp">Geçerlilik: ${escHtml(a.expires_at)}</div>` : "";
+    const readTag = isReadStyle ? `<span class="ann-read-tag">✓ Okundu</span>` : "";
+    const readStamp = isReadStyle && readRec && readRec.read_at_iso
+      ? `<span class="ann-read-stamp">Okundu: ${escHtml(fmtDateTR(readRec.read_at_iso))}</span>`
+      : "";
+    const footBtn = isReadStyle
+      ? `<button type="button" class="ann-dismiss-btn" onclick="AVANN.togglePanelCard('${jsStr(idStr)}',null)">Kapat</button>`
+      : `<button type="button" class="ann-dismiss-btn" onclick="dismissPanelAnnouncement('${jsStr(idStr)}')">✓ Okudum, kapat</button>`;
+
+    return `<article class="ann-card${isReadStyle ? " is-read" : ""}${isOpen ? " is-open" : ""}" data-ann-id="${escHtml(idStr)}" role="region" aria-label="${escHtml(a.title)}">
+      <button type="button" class="ann-toggle" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${escHtml(bodyDomId)}" onclick="AVANN.togglePanelCard('${jsStr(idStr)}',this)">
+        <span class="ann-title-wrap">
+          <span class="ann-title">${escHtml(a.title)}</span>
+          ${readTag}
+        </span>
+        <span class="ann-chev" aria-hidden="true">▾</span>
+      </button>
+      <div id="${escHtml(bodyDomId)}" class="ann-detail"${isOpen ? "" : " hidden"}>
         <div class="ann-meta">${escHtml(metaLine)}</div>
-        <h3 class="ann-title">${escHtml(a.title)}</h3>
         <div class="ann-body">${escHtml(a.body)}</div>
         ${imgsHtml}
         ${docsHtml}
         ${expNote}
         <div class="ann-foot">
-          <button type="button" class="ann-dismiss-btn" onclick="dismissPanelAnnouncement('${jsStr(a.id)}')">✓ Okudum, kapat</button>
+          ${readStamp}
+          ${footBtn}
         </div>
-      </article>`;
-    }).join("");
+      </div>
+    </article>`;
+  }
 
-    return `<section class="ann-stack" aria-label="Aktif Duyurular">${cards}</section>`;
+  function renderPanelCards(allAnnouncements, profile, staffRec, companyId) {
+    const uid = String((profile && profile.id) || (state.ctx && state.ctx.uid) || "");
+    const eligible = (allAnnouncements || []).filter((a) => matchesUserForPanel(a, profile, staffRec, companyId));
+    if (!eligible.length) return "";
+
+    eligible.forEach((a) => {
+      if (a && a.id) state.lastAnnouncements.set(String(a.id), a);
+    });
+
+    const unread = [];
+    const readList = [];
+    eligible.forEach((a) => {
+      const idStr = String(a.id || "");
+      const readRec = getReadRecord(uid, idStr);
+      const isRead = !!(readRec && readRec.read);
+      if (!isRead || state.sessionOpenedIds.has(idStr)) {
+        unread.push(a);
+      } else {
+        readList.push({ ann: a, readRec });
+      }
+    });
+
+    const barHtml = readList.length ? `<div class="ann-bar">
+      <span class="ann-bar-lbl">${unread.length ? `Aktif Duyurular (${unread.length} okunmamış)` : "Tüm aktif duyurular okundu"}</span>
+      <button type="button" class="ann-filter-btn${state.showReadInPanel ? " is-on" : ""}" aria-pressed="${state.showReadInPanel ? "true" : "false"}" onclick="AVANN.toggleShowReadInPanel()">${state.showReadInPanel ? `Okunanları gizle (${readList.length})` : `Okunanları göster (${readList.length})`}</button>
+    </div>` : "";
+
+    const unreadHtml = unread.map((a) => renderSinglePanelCard(a, false, null)).join("");
+    const readHtml = state.showReadInPanel
+      ? readList.map(({ ann, readRec }) => renderSinglePanelCard(ann, true, readRec)).join("")
+      : "";
+
+    return `<section class="ann-stack" aria-label="Aktif Duyurular">${barHtml}${unreadHtml}${readHtml}</section>`;
+  }
+
+  function getReadersForAnnouncement(annId) {
+    return state.allReadsByAnn.get(String(annId || "")) || [];
+  }
+
+  function getReadDocIdsForAnnouncement(annId) {
+    return getReadersForAnnouncement(annId).map((r) => r && r.id).filter(Boolean);
+  }
+
+  function statsDomId(annId) {
+    return `ann-stats-${String(annId || "").replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  }
+
+  function toggleReadStats(annId, btnEl) {
+    const id = String(annId || "");
+    if (!id) return;
+    const willOpen = !state.openStatsIds.has(id);
+    if (willOpen) state.openStatsIds.add(id);
+    else state.openStatsIds.delete(id);
+
+    const panel = document.getElementById(statsDomId(id));
+    const readersCount = getReadersForAnnouncement(id).length;
+    if (btnEl) {
+      btnEl.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      btnEl.classList.toggle("is-on", willOpen);
+      const lbl = willOpen
+        ? (readersCount ? `İstatistikleri Gizle (${readersCount})` : "İstatistikleri Gizle")
+        : (readersCount ? `İstatistikleri Göster (${readersCount})` : "İstatistikleri Göster");
+      btnEl.textContent = lbl;
+    }
+    if (panel) {
+      panel.hidden = !willOpen;
+    }
+  }
+
+  function renderReadStatsButtonHtml(annId) {
+    const id = String(annId || "");
+    const readersCount = getReadersForAnnouncement(id).length;
+    const isOpen = state.openStatsIds.has(id);
+    const lbl = isOpen
+      ? (readersCount ? `İstatistikleri Gizle (${readersCount})` : "İstatistikleri Gizle")
+      : (readersCount ? `İstatistikleri Göster (${readersCount})` : "İstatistikleri Göster");
+    return `<button type="button" class="sec ann-stats-btn${isOpen ? " is-on" : ""}" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="${escHtml(statsDomId(id))}" onclick="AVANN.toggleReadStats('${jsStr(id)}',this)">${escHtml(lbl)}</button>`;
+  }
+
+  function renderReadStatsPanelHtml(annId, showCompany) {
+    const id = String(annId || "");
+    const readers = getReadersForAnnouncement(id);
+    const isOpen = state.openStatsIds.has(id);
+    const countTxt = readers.length ? `${readers.length} kişi okudu` : "Henüz okuyan yok";
+
+    const bodyHtml = readers.length
+      ? `<div class="ann-stats-table-wrap">
+          <table class="ann-stats-table">
+            <thead>
+              <tr>
+                <th>Kullanıcı</th>
+                ${showCompany ? "<th>Şirket</th>" : ""}
+                <th>Rol</th>
+                <th class="is-num">Okunma Tarihi</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${readers.map((r) => `<tr>
+                <td class="ann-st-user">${escHtml(r.user_name || "Kullanıcı")}</td>
+                ${showCompany ? `<td class="ann-st-co">${escHtml(r.company_name || "—")}</td>` : ""}
+                <td class="ann-st-role">${escHtml(r.user_role || "Personel")}</td>
+                <td class="ann-st-time is-num">${escHtml(fmtDateTR(r.read_at_iso || r.readAt) || "—")}</td>
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`
+      : `<div class="ann-stats-empty">Henüz bu duyuruyu okuyan kullanıcı bulunmuyor.</div>`;
+
+    return `<section id="${escHtml(statsDomId(id))}" class="ann-stats-panel" aria-label="Okunma Durumu"${isOpen ? "" : " hidden"}>
+      <div class="ann-stats-head">
+        <span class="ann-stats-title">Okunma Durumu</span>
+        <span class="ann-stats-count">${escHtml(countTxt)}</span>
+      </div>
+      ${bodyHtml}
+    </section>`;
   }
 
   /* ---------- 2. Platform Süper Admin Duyuru Sekmesi (Tüm veya Seçili Şirketler) ---------- */
@@ -608,9 +1082,11 @@ const AVANN = (() => {
         <div class="ann-mgmt-body">${escHtml(a.body)}</div>
         ${attCnt ? `<div class="ann-mgmt-atts">${a.attachments.map((at) => `<button type="button" class="sec" onclick="run(()=>AVANN.openFile('${jsStr(at.id)}','${jsStr(at.name)}','${jsStr(at.mime)}'))">${at.is_image ? "🖼️" : "📎"} ${escHtml(at.name)}</button>`).join("")}</div>` : ""}
         <div class="ann-mgmt-acts">
+          ${renderReadStatsButtonHtml(a.id)}
           <button type="button" class="sec" onclick="run(()=>saToggleAnnouncement('${jsStr(a.id)}',${a.active ? "false" : "true"}))">${a.active ? "⏸ Yayından Kaldır" : "▶ Yeniden Yayınla"}</button>
           <button type="button" class="sec" style="color:var(--er);border-color:var(--er)" onclick="run(()=>saDeleteAnnouncement('${jsStr(a.id)}'))">Sil</button>
         </div>
+        ${renderReadStatsPanelHtml(a.id, true)}
       </div>`;
     }).join("") : '<div class="card mu">Henüz platform duyurusu yayınlanmadı.</div>';
 
@@ -696,9 +1172,11 @@ const AVANN = (() => {
         <div class="ann-mgmt-body">${escHtml(a.body)}</div>
         ${attCnt ? `<div class="ann-mgmt-atts">${a.attachments.map((at) => `<button type="button" class="sec" onclick="run(()=>AVANN.openFile('${jsStr(at.id)}','${jsStr(at.name)}','${jsStr(at.mime)}'))">${at.is_image ? "🖼️" : "📎"} ${escHtml(at.name)}</button>`).join("")}</div>` : ""}
         ${canManage ? `<div class="ann-mgmt-acts">
+          ${renderReadStatsButtonHtml(a.id)}
           <button type="button" class="sec" onclick="run(()=>coToggleAnnouncement('${jsStr(a.id)}',${a.active ? "false" : "true"}))">${a.active ? "⏸ Yayından Kaldır" : "▶ Yeniden Yayınla"}</button>
           <button type="button" class="sec" style="color:var(--er);border-color:var(--er)" onclick="run(()=>coDeleteAnnouncement('${jsStr(a.id)}'))">Sil</button>
-        </div>` : ""}
+        </div>
+        ${renderReadStatsPanelHtml(a.id, false)}` : ""}
       </div>`;
     }).join("") : '<div class="card mu">Henüz şirket içi duyuru yayınlanmadı.</div>';
 
@@ -747,9 +1225,13 @@ const AVANN = (() => {
     CAT_LABELS,
     GROUP_LABELS,
     isActiveAndValid,
+    isReadByUser,
     isDismissed,
     dismissAnnouncement,
+    flushPendingReads,
     matchesUserForPanel,
+    setDemoContext,
+    setOfflineContext,
     startPlatformWatch,
     startUserWatch,
     stopWatch,
@@ -773,6 +1255,11 @@ const AVANN = (() => {
     clearPlatCompanies,
     getPlatTargetSelection,
     renderPlatformCoCheckboxes,
+    toggleShowReadInPanel,
+    togglePanelCard,
+    toggleReadStats,
+    getReadersForAnnouncement,
+    getReadDocIdsForAnnouncement,
     renderPanelCards,
     renderPlatformTab,
     renderCompanyTab,

@@ -16,7 +16,7 @@ const SLOT = (() => {
   };
 
   let cfg = loadCfg();
-  let data = null, ts = "", host = null, started = false, globalBound = false, unsubSlot = null, banner = "", fetchErr = "", pushOn = null, busy = "", pollT = null, staleTickT = null, refreshing = false, lastLoadAt = 0;
+  let data = null, ts = "", host = null, started = false, globalBound = false, unsubSlot = null, banner = "", fetchErr = "", pushOn = null, busy = "", pollT = null, staleTickT = null, refreshing = false, lastLoadAt = 0, proxyHtmlUnavailable = false;
   const FL = { red: ["🔴", "UÇULMAZ", "var(--er)"], yellow: ["🟡", "UÇULMAZ (sarı bayrak)", "var(--wa)"], green: ["🟢", "UÇULABİLİR", "var(--ok,#2e9e5b)"] };
   const sig = d => JSON.stringify((d && Array.isArray(d.items) ? d.items : []).map(i => `${i.name}:${i.flag}:${i.valid || ""}`));
   const tm = s => s ? new Date(s).toLocaleString("tr-TR", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" }) : "";
@@ -481,6 +481,7 @@ const SLOT = (() => {
 
   async function fetchFromServerProxy(forceFresh) {
     if (!navigator.onLine || typeof fetch !== "function") return null;
+    if (proxyHtmlUnavailable && !forceFresh) return null;
     try {
       const url = `/api/slot${forceFresh ? "?fresh=1" : ""}`;
       const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -491,14 +492,34 @@ const SLOT = (() => {
         headers: { Accept: "application/json" },
         signal: ctrl ? ctrl.signal : undefined,
       }).finally(() => { if (t) clearTimeout(t); });
+      const ct = String((res.headers && res.headers.get("content-type")) || "").toLowerCase();
+      const raw = await res.text().catch(() => "");
+      const looksHtml = /^\s*</.test(raw) || (ct && !ct.includes("json"));
+      if (looksHtml || res.status === 404 || res.status === 405) {
+        // Statik barındırma / SPA yönlendirmesi / HTML hata sayfası: hata kaydı üretmeden Firestore yedeğine düş
+        proxyHtmlUnavailable = true;
+        return null;
+      }
       if (!res.ok) {
+        let errDetail = `HTTP ${res.status}`;
+        try {
+          const parsedErr = raw ? JSON.parse(raw) : null;
+          if (parsedErr && parsedErr.error) errDetail = String(parsedErr.error);
+        } catch (_) {}
         if (typeof AVERR !== "undefined" && typeof AVERR.captureApiError === "function") {
-          AVERR.captureApiError("/api/slot", `HTTP ${res.status}`, `forceFresh=${!!forceFresh}`);
+          AVERR.captureApiError("/api/slot", errDetail, `forceFresh=${!!forceFresh}`);
         }
         return null;
       }
-      const json = await res.json();
+      let json = null;
+      try {
+        json = raw ? JSON.parse(raw) : null;
+      } catch (_) {
+        proxyHtmlUnavailable = true;
+        return null;
+      }
       if (json && json.data && Array.isArray(json.data.items) && json.data.items.length) {
+        proxyHtmlUnavailable = false;
         return {
           data: json.data,
           ts: json.fetchedAt || new Date().toISOString(),
@@ -509,7 +530,10 @@ const SLOT = (() => {
         AVERR.captureApiError("/api/slot", json.error, `stale=${!!json.stale}`);
       }
     } catch (e) {
-      if (typeof AVERR !== "undefined" && typeof AVERR.captureApiError === "function") {
+      const name = String((e && e.name) || "");
+      const msg = String((e && e.message) || e || "");
+      const isTransient = !navigator.onLine || name === "AbortError" || /failed to fetch|load failed|networkerror|aborted/i.test(msg);
+      if (!isTransient && typeof AVERR !== "undefined" && typeof AVERR.captureApiError === "function") {
         AVERR.captureApiError("/api/slot", e, `forceFresh=${!!forceFresh}`);
       }
     }
@@ -546,6 +570,7 @@ const SLOT = (() => {
     let nextTs = "";
     let directTried = false;
     let proxyStale = false;
+    let cloudLoaded = false;
 
     // 1) Android/iOS uygulamasında doğrudan resmî Slot Merkezi sayfasından önbelleksiz oku
     if (isNative() && navigator.onLine) {
@@ -558,9 +583,9 @@ const SLOT = (() => {
     }
 
     // 2) Web ve Demo sürümünde (CORS engeli olmadan) sunucu köprüsünden (/api/slot) canlı oku
-    if (!isNative() && navigator.onLine) {
-      directTried = true;
+    if (!isNative() && navigator.onLine && (!proxyHtmlUnavailable || !!forceFresh)) {
       const proxied = await fetchFromServerProxy(!!forceFresh);
+      if (!proxyHtmlUnavailable) directTried = true;
       if (proxied && proxied.data) {
         nextData = proxied.data;
         nextTs = proxied.ts;
@@ -569,13 +594,14 @@ const SLOT = (() => {
     }
 
     // 3) Yedek / eksik METAR-TAF tamamlayıcı olarak Firebase Firestore slot_status/current belgesini oku
-    if (canOnline() && !(typeof S !== "undefined" && S.demo) && ((!nextData && !data) || (nextData && (!nextData.metar || !nextData.taf)))) {
+    if (canOnline() && !(typeof S !== "undefined" && S.demo) && (!nextData || !nextData.metar || !nextData.taf)) {
       try {
         const r = await AVDB.getSlotStatus();
         if (r && r.data) {
           if (!nextData) {
             nextData = r.data;
             nextTs = r.updated_at || "";
+            cloudLoaded = true;
           } else {
             if (!nextData.metar && r.data.metar) nextData.metar = r.data.metar;
             if (!nextData.taf && r.data.taf) nextData.taf = r.data.taf;
@@ -588,7 +614,7 @@ const SLOT = (() => {
       const prevSig = data ? sig(data) : loadLastSig();
       const nextSig = sig(nextData);
       const isLive = (nextData.source === "direct" || nextData.source === "server") && !proxyStale;
-      const isFallback = directTried && !isLive;
+      const isFallback = directTried && !isLive && !(proxyHtmlUnavailable && cloudLoaded);
       if (!isFallback && isLive && canOnline() && !(typeof S !== "undefined" && S.demo) && prevSig !== nextSig) {
         AVDB.setSlotStatus(nextData, nextSig, nextData.source === "server" ? "server" : "device").catch(() => {});
       }

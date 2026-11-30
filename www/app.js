@@ -361,6 +361,7 @@ function saveOfflineSnapshot() {
       mlogs: S.mlogs,
       bdocs: (S.bdocs || []).map(slimBdoc),
       camoCos: S.camoCos,
+      announcements: (S.announcements || []).slice(0, 60),
     };
     const json = JSON.stringify(snap);
     localStorage.setItem(OFFLINE_CACHE_KEY, json);
@@ -406,11 +407,23 @@ function bootFromSnapshot(snap, fromLogin) {
   S.mlogs = snap.mlogs || [];
   S.bdocs = snap.bdocs || [];
   S.camoCos = snap.camoCos || [];
+  S.announcements = snap.announcements || [];
   S.profiles = [];
   S.joins = [];
   S.offline = true;
   S.offlineGuest = false;
   S.cachedAt = snap.savedAt || 0;
+  if (typeof AVANN !== "undefined" && typeof AVANN.setOfflineContext === "function") {
+    const me = myStaff();
+    AVANN.setOfflineContext({
+      uid: S.user.id,
+      coId: S.co,
+      companyName: (S.company && S.company.name) || "",
+      userName: (S.profile && S.profile.full_name) || S.user.email || "Kullanıcı",
+      userRole: isMgr() ? (ROLE_NAMES[myRole()] || "Yönetici") : ((me && me.r) || "Personel"),
+      onRender: () => { if (S.tab === "dash" || S.tab === "an") render(); },
+    });
+  }
   S.tab = isCamo() ? "cm" : "fl";
   S.menu = 0; S.person = 0; S.pv = 0; S.bal = null; S.cmCo = null; S.cmBal = null;
   S.month = fd(new Date()).slice(0, 7);
@@ -595,7 +608,20 @@ function enterDemoMode() {
   S.demoExams = d.exams;
   S.demoExamAttempts = d.examAttempts;
   S.announcements = d.announcements || [];
-  if (typeof AVANN !== "undefined" && d.announcementFiles) AVANN.registerDemoFiles(d.announcementFiles);
+  if (typeof AVANN !== "undefined") {
+    if (typeof AVANN.setDemoContext === "function") {
+      AVANN.setDemoContext({
+        uid: S.user.id,
+        coId: S.co,
+        companyName: S.company.name || "",
+        userName: S.profile.full_name || S.user.email || "Demo Kullanıcı",
+        userRole: ROLE_NAMES[myRole()] || "Yönetici",
+        demoReads: d.announcementReads || [],
+        onRender: () => { if (S.tab === "dash" || S.tab === "an") render(); },
+      });
+    }
+    if (d.announcementFiles) AVANN.registerDemoFiles(d.announcementFiles);
+  }
   S.tab = "dash";
   S.month = fd(new Date()).slice(0, 7);
   render();
@@ -1289,16 +1315,21 @@ async function saLoadErrorLogs() {
 
 function saStartAnnWatch() {
   if (!S.isSuperAdmin || typeof AVANN === "undefined") return;
-  AVANN.startPlatformWatch((rows) => {
-    S.saAnnouncements = rows || [];
-    if (!S.isSuperAdmin || S.demo) return;
-    if (S.saTab === "announcements") {
-      superAdminView();
-    } else {
-      const el = document.getElementById("sa-ann-tab-cnt");
-      if (el) el.textContent = String(S.saAnnouncements.filter(a => AVANN.isActiveAndValid(a)).length);
+  AVANN.startPlatformWatch(
+    (rows) => {
+      S.saAnnouncements = rows || [];
+      if (!S.isSuperAdmin || S.demo) return;
+      if (S.saTab === "announcements") {
+        superAdminView();
+      } else {
+        const el = document.getElementById("sa-ann-tab-cnt");
+        if (el) el.textContent = String(S.saAnnouncements.filter(a => AVANN.isActiveAndValid(a)).length);
+      }
+    },
+    () => {
+      if (S.isSuperAdmin && !S.demo && S.saTab === "announcements") superAdminView();
     }
-  });
+  );
 }
 
 function saRefreshAnnCoPicker() {
@@ -1372,7 +1403,10 @@ async function saDeleteAnnouncement(id) {
   });
   if (!ok) return;
   const fids = ann && Array.isArray(ann.attachments) ? ann.attachments.map(x => x.id).filter(Boolean) : [];
-  await AVDB.deleteAnnouncement(id, fids);
+  const rids = typeof AVANN !== "undefined" && typeof AVANN.getReadDocIdsForAnnouncement === "function"
+    ? AVANN.getReadDocIdsForAnnouncement(id)
+    : [];
+  await AVDB.deleteAnnouncement(id, fids, rids);
   toast("Duyuru silindi");
 }
 
@@ -2054,6 +2088,7 @@ async function initApp() {
       autoReconnectAndSync(false);
     } else if (S.user && !S.offlineGuest) {
       syncOfflineFlightsNow(false).catch(() => {});
+      if (typeof AVANN !== "undefined" && typeof AVANN.flushPendingReads === "function") AVANN.flushPendingReads();
     }
   });
   document.addEventListener("visibilitychange", () => {
@@ -2062,6 +2097,7 @@ async function initApp() {
         autoReconnectAndSync(false);
       } else if (S.user && !S.offlineGuest) {
         syncOfflineFlightsNow(false).catch(() => {});
+        if (typeof AVANN !== "undefined" && typeof AVANN.flushPendingReads === "function") AVANN.flushPendingReads();
       }
     }
   });
@@ -2157,6 +2193,7 @@ function mAlerts() {
 function startUserAnnWatch() {
   if (S.demo || S.offline || !S.user || !S.co || typeof AVANN === "undefined") return;
   const stRec = myStaff();
+  const roleLabel = isMgr() ? (ROLE_NAMES[myRole()] || "Yönetici") : ((stRec && stRec.r) || "Personel");
   AVANN.syncPushToken({
     uid: S.user.id,
     coId: S.co,
@@ -2166,11 +2203,24 @@ function startUserAnnWatch() {
   AVANN.startUserWatch({
     uid: S.user.id,
     coId: S.co,
+    companyName: (S.company && S.company.name) || "",
+    userName: (S.profile && S.profile.full_name) || S.user.email || "Kullanıcı",
+    userRole: roleLabel,
     isCompanyManager: isMgr(),
+    canManageAnnouncements: canManageAnnouncements(),
     getProfile: () => S.profile,
     getStaff: () => myStaff(),
+    onRender: () => {
+      if (!S.user || !S.company || S.isSuperAdmin || S.demo) return;
+      if (S.tab === "dash" || S.tab === "an") render();
+    },
     onUpdate: (items) => {
       S.announcements = items || [];
+      saveOfflineSnapshot();
+      if (!S.user || !S.company || S.isSuperAdmin || S.demo) return;
+      if (S.tab === "dash" || S.tab === "an") render();
+    },
+    onReadsUpdate: () => {
       if (!S.user || !S.company || S.isSuperAdmin || S.demo) return;
       if (S.tab === "dash" || S.tab === "an") render();
     },
@@ -2234,7 +2284,10 @@ async function coDeleteAnnouncement(id) {
   });
   if (!ok) return;
   const fids = ann && Array.isArray(ann.attachments) ? ann.attachments.map(x => x.id).filter(Boolean) : [];
-  await AVDB.deleteAnnouncement(id, fids);
+  const rids = typeof AVANN !== "undefined" && typeof AVANN.getReadDocIdsForAnnouncement === "function"
+    ? AVANN.getReadDocIdsForAnnouncement(id)
+    : [];
+  await AVDB.deleteAnnouncement(id, fids, rids);
   toast("Duyuru silindi");
 }
 
@@ -2262,7 +2315,7 @@ function dismissPanelAnnouncement(id) {
   const uid = (S.profile && S.profile.id) || (S.user && S.user.id) || "";
   if (uid) AVANN.dismissAnnouncement(uid, id);
   render();
-  toast("Duyuru kapatıldı");
+  toast("Okundu olarak işaretlendi");
 }
 function isTrMenuOpen() {
   if (S.trMenuOpen === true) return true;

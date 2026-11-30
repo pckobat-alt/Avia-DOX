@@ -18,6 +18,20 @@ AVIADOX_LANG.add("en", {
   "Tümü (Tüm Şirket Çalışanları)": "All (All Company Employees)",
   "Operasyon / Güncelleme": "Operations / Update",
   "✓ Okudum, kapat": "✓ Mark as read & close",
+  "✓ Okundu": "✓ Read",
+  "Okundu:": "Read:",
+  "Okunanları gizle": "Hide read",
+  "Tüm aktif duyurular okundu": "All active announcements read",
+  "Okunma Durumu": "Read Status",
+  "İstatistikleri Göster": "Show Statistics",
+  "İstatistikleri Gizle": "Hide Statistics",
+  "Kullanıcı": "User",
+  "Şirket": "Company",
+  "Rol": "Role",
+  "Okunma Tarihi": "Read Date",
+  "Henüz okuyan yok": "No readers yet",
+  "Henüz bu duyuruyu okuyan kullanıcı bulunmuyor.": "No users have read this announcement yet.",
+  "Okundu olarak işaretlendi": "Marked as read",
   "Duyuru kapatıldı": "Announcement dismissed",
   "Geçerlilik:": "Valid until:",
   "Görsel Önizleme": "Image Preview",
@@ -55,4 +69,12 @@ AVIADOX_LANG.add("en", {
   "📢 AviaDoX Platform Duyurusu": "📢 AviaDoX Platform Announcement",
   "🚨 Acil Şirket Duyurusu": "🚨 Urgent Company Announcement",
   "📢 Şirket Duyurusu": "📢 Company Announcement"
-});
+}, [
+  [/^Aktif Duyurular \((\d+) okunmamış\)$/, "Active Announcements ($1 unread)"],
+  [/^Okunanları gizle \((\d+)\)$/, "Hide read ($1)"],
+  [/^Okunanları göster \((\d+)\)$/, "Show read ($1)"],
+  [/^İstatistikleri Göster \((\d+)\)$/, "Show Statistics ($1)"],
+  [/^İstatistikleri Gizle \((\d+)\)$/, "Hide Statistics ($1)"],
+  [/^(\d+) kişi okudu$/, "Read by $1"],
+  [/^Okundu: (.+)$/, "Read: $1"]
+]);

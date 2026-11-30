@@ -446,6 +446,35 @@ ${pts.join("\n")}
       },
     ];
 
+    const announcementReads = [
+      {
+        id: "demo-ann-2_demo-u2",
+        announcement_id: "demo-ann-2",
+        scope: "company",
+        company_id: "demo-co",
+        company_name: company.name,
+        user_id: "demo-u2",
+        user_name: "Mehmet Demir",
+        user_role: "Pilot",
+        read: true,
+        dismissed: true,
+        read_at_iso: new Date(nowMs - 95 * 60 * 1000).toISOString(),
+      },
+      {
+        id: "demo-ann-2_demo-u3",
+        announcement_id: "demo-ann-2",
+        scope: "company",
+        company_id: "demo-co",
+        company_name: company.name,
+        user_id: "demo-u3",
+        user_name: "Ayşe Kaya",
+        user_role: "Yer Ekibi",
+        read: true,
+        dismissed: false,
+        read_at_iso: new Date(nowMs - 40 * 60 * 1000).toISOString(),
+      },
+    ];
+
     return {
       company,
       user,
@@ -466,6 +495,7 @@ ${pts.join("\n")}
       examAttempts,
       announcements,
       announcementFiles,
+      announcementReads,
     };
   }
 

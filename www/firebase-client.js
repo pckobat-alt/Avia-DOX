@@ -1585,12 +1585,15 @@ const AVDB = (() => {
     });
   }
 
-  async function deleteAnnouncement(id, attachmentIds) {
+  async function deleteAnnouncement(id, attachmentIds, readIds) {
     return runOp("delete", `announcements/${id}`, async ({ db, fsApi }) => {
       const batch = fsApi.writeBatch(db);
       batch.delete(fsApi.doc(db, "announcements", id));
       for (const fid of (attachmentIds || [])) {
         if (fid) batch.delete(fsApi.doc(db, "announcement_files", fid));
+      }
+      for (const rid of (readIds || []).slice(0, 400)) {
+        if (rid) batch.delete(fsApi.doc(db, "announcement_reads", rid));
       }
       await batch.commit();
     });
@@ -1641,14 +1644,17 @@ const AVDB = (() => {
     };
 
     const unsubs = [];
+    // Tek alanlı sorgular: bileşik dizin (composite index) gerektirmez, tüm Firestore sürümlerinde anında çalışır.
     const qCo = F.fsApi.query(
       F.fsApi.collection(F.db, "announcements"),
-      F.fsApi.where("scope", "==", "company"),
       F.fsApi.where("company_id", "==", coId)
     );
     unsubs.push(trackUnsub(F.fsApi.onSnapshot(
       qCo,
-      (snap) => { buckets.company = snap.docs.map(docOut); emit(); },
+      (snap) => {
+        buckets.company = snap.docs.map(docOut).filter((r) => r && r.scope === "company");
+        emit();
+      },
       (err) => {
         if (!F.auth.currentUser) return;
         try { F.handleFirestoreError(err, "list", "announcements/company"); } catch (_) {}
@@ -1658,12 +1664,14 @@ const AVDB = (() => {
     if (isCompanyManager) {
       const qPlatAll = F.fsApi.query(
         F.fsApi.collection(F.db, "announcements"),
-        F.fsApi.where("scope", "==", "platform"),
         F.fsApi.where("target_all_companies", "==", true)
       );
       unsubs.push(trackUnsub(F.fsApi.onSnapshot(
         qPlatAll,
-        (snap) => { buckets.platAll = snap.docs.map(docOut); emit(); },
+        (snap) => {
+          buckets.platAll = snap.docs.map(docOut).filter((r) => r && r.scope === "platform");
+          emit();
+        },
         (err) => {
           if (!F.auth.currentUser) return;
           try { F.handleFirestoreError(err, "list", "announcements/platform_all"); } catch (_) {}
@@ -1672,12 +1680,14 @@ const AVDB = (() => {
 
       const qPlatCo = F.fsApi.query(
         F.fsApi.collection(F.db, "announcements"),
-        F.fsApi.where("scope", "==", "platform"),
         F.fsApi.where("target_company_ids", "array-contains", coId)
       );
       unsubs.push(trackUnsub(F.fsApi.onSnapshot(
         qPlatCo,
-        (snap) => { buckets.platCo = snap.docs.map(docOut); emit(); },
+        (snap) => {
+          buckets.platCo = snap.docs.map(docOut).filter((r) => r && r.scope === "platform");
+          emit();
+        },
         (err) => {
           if (!F.auth.currentUser) return;
           try { F.handleFirestoreError(err, "list", "announcements/platform_company"); } catch (_) {}
@@ -1688,6 +1698,124 @@ const AVDB = (() => {
     return () => {
       unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
     };
+  }
+
+  /* ---------- Kullanıcı Bazlı Duyuru Okundu Durumu (announcement_reads) ---------- */
+  const announcementReadQueue = new Map();
+
+  async function markAnnouncementRead(payload) {
+    const F = fb();
+    if (!F || !F.auth.currentUser) return null;
+    const uid = F.auth.currentUser.uid;
+    const annId = String((payload && payload.announcement_id) || "").trim();
+    const coId = String((payload && payload.company_id) || "").trim();
+    if (!annId || !coId || !/^[a-zA-Z0-9_.-]+$/.test(annId)) return null;
+    const readId = `${annId}_${uid}`;
+    if (readId.length > 128) return null;
+    const scope = payload.scope === "platform" ? "platform" : "company";
+    const userName = String(payload.user_name || F.auth.currentUser.email || "Kullanıcı").trim().slice(0, 120) || "Kullanıcı";
+    const userRole = String(payload.user_role || "Personel").trim().slice(0, 40) || "Personel";
+    const companyName = String(payload.company_name || "").trim().slice(0, 120);
+    const dismissed = !!payload.dismissed;
+    const nowIso = String(payload.read_at_iso || new Date().toISOString()).slice(0, 40);
+
+    const prev = announcementReadQueue.get(readId) || Promise.resolve();
+    const task = prev.catch(() => {}).then(() => runOp("write", `announcement_reads/${readId}`, async ({ db, fsApi }) => {
+      const ref = fsApi.doc(db, "announcement_reads", readId);
+      const snap = await fsApi.getDoc(ref);
+      if (snap.exists()) {
+        const cur = snap.data() || {};
+        const upd = {
+          read: true,
+          dismissed: dismissed || !!cur.dismissed,
+          user_name: userName,
+          user_role: userRole,
+          company_name: companyName || String(cur.company_name || "").slice(0, 120),
+          read_at_iso: String(cur.read_at_iso || nowIso).slice(0, 40),
+          updatedAt: fsApi.serverTimestamp(),
+        };
+        await fsApi.updateDoc(ref, upd);
+        return { id: readId, ...cur, ...upd };
+      }
+      const docData = {
+        announcement_id: annId,
+        scope,
+        company_id: coId,
+        company_name: companyName,
+        user_id: uid,
+        user_name: userName,
+        user_role: userRole,
+        read: true,
+        dismissed,
+        read_at_iso: nowIso,
+        readAt: fsApi.serverTimestamp(),
+        updatedAt: fsApi.serverTimestamp(),
+      };
+      await fsApi.setDoc(ref, docData);
+      return { id: readId, ...docData };
+    }));
+    announcementReadQueue.set(readId, task);
+    task.finally(() => {
+      if (announcementReadQueue.get(readId) === task) announcementReadQueue.delete(readId);
+    });
+    return task;
+  }
+
+  function watchMyAnnouncementReads(uid, onData) {
+    const F = fb();
+    if (!F || !F.auth.currentUser || !uid) return () => {};
+    const q = F.fsApi.query(
+      F.fsApi.collection(F.db, "announcement_reads"),
+      F.fsApi.where("user_id", "==", uid)
+    );
+    return trackUnsub(F.fsApi.onSnapshot(
+      q,
+      (snap) => {
+        onData(snap.docs.map(docOut));
+      },
+      (err) => {
+        if (!F.auth.currentUser) return;
+        try { F.handleFirestoreError(err, "list", "announcement_reads/mine"); } catch (_) {}
+      }
+    ));
+  }
+
+  function watchCompanyAnnouncementReads(coId, onData) {
+    const F = fb();
+    if (!F || !F.auth.currentUser || !coId) return () => {};
+    const q = F.fsApi.query(
+      F.fsApi.collection(F.db, "announcement_reads"),
+      F.fsApi.where("company_id", "==", coId)
+    );
+    return trackUnsub(F.fsApi.onSnapshot(
+      q,
+      (snap) => {
+        onData(snap.docs.map(docOut));
+      },
+      (err) => {
+        if (!F.auth.currentUser) return;
+        try { F.handleFirestoreError(err, "list", "announcement_reads/company"); } catch (_) {}
+      }
+    ));
+  }
+
+  function watchPlatformAnnouncementReads(onData) {
+    const F = fb();
+    if (!F || !F.auth.currentUser || !isSuperAdminUser(normUser(F.auth.currentUser))) return () => {};
+    const q = F.fsApi.query(
+      F.fsApi.collection(F.db, "announcement_reads"),
+      F.fsApi.where("scope", "==", "platform")
+    );
+    return trackUnsub(F.fsApi.onSnapshot(
+      q,
+      (snap) => {
+        onData(snap.docs.map(docOut));
+      },
+      (err) => {
+        if (!F.auth.currentUser) return;
+        try { F.handleFirestoreError(err, "list", "announcement_reads/platform"); } catch (_) {}
+      }
+    ));
   }
 
   async function deletePushToken(uid) {
@@ -2454,6 +2582,10 @@ const AVDB = (() => {
     getAnnouncementFile,
     watchPlatformAnnouncements,
     watchMyAnnouncements,
+    markAnnouncementRead,
+    watchMyAnnouncementReads,
+    watchCompanyAnnouncementReads,
+    watchPlatformAnnouncementReads,
     listCompanyAnnouncements,
     exportCompanyBackup,
     restoreCompanyBackup,

@@ -538,6 +538,31 @@ service cloud.firestore {
         && d.createdAt is timestamp;
     }
 
+    function isValidAnnouncementRead(d) {
+      return d.keys().hasAll([
+          'announcement_id', 'scope', 'company_id', 'user_id',
+          'user_name', 'user_role', 'read', 'dismissed',
+          'read_at_iso', 'readAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'announcement_id', 'scope', 'company_id', 'company_name', 'user_id',
+          'user_name', 'user_role', 'read', 'dismissed',
+          'read_at_iso', 'readAt', 'updatedAt'
+        ])
+        && d.announcement_id is string && d.announcement_id.size() >= 1 && d.announcement_id.size() <= 128 && isValidId(d.announcement_id)
+        && d.scope in ['platform', 'company']
+        && d.company_id is string && d.company_id.size() >= 1 && d.company_id.size() <= 128
+        && optStr(d, 'company_name', 120)
+        && d.user_id is string && d.user_id.size() >= 1 && d.user_id.size() <= 128
+        && d.user_name is string && d.user_name.size() >= 1 && d.user_name.size() <= 120
+        && d.user_role is string && d.user_role.size() >= 1 && d.user_role.size() <= 40
+        && d.read is bool
+        && d.dismissed is bool
+        && d.read_at_iso is string && d.read_at_iso.size() >= 1 && d.read_at_iso.size() <= 40
+        && d.readAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // COLLECTION RULES
     // =========================================================================
@@ -938,9 +963,8 @@ service cloud.firestore {
       );
       allow list: if isSignedIn() && (
         isSuperAdmin()
-        || (resource.data.scope == 'company' && inCompany(resource.data.company_id))
-        || (resource.data.scope == 'platform'
-          && isAnyCompanyMgr()
+        || inCompany(resource.data.company_id)
+        || (isAnyCompanyMgr()
           && (resource.data.target_all_companies == true
             || myProfile().company_id in resource.data.target_company_ids))
       );
@@ -1015,6 +1039,50 @@ service cloud.firestore {
           (existing().scope == 'platform' && isSuperAdmin())
           || (existing().scope == 'company' && isAnnouncementMgr(existing().company_id))
         );
+    }
+
+    match /announcement_reads/{readId} {
+      allow get: if isSignedIn() && isValidId(readId) && (
+        isSuperAdmin()
+        || (resource == null
+          && readId.size() > request.auth.uid.size() + 1
+          && readId[readId.size() - request.auth.uid.size() - 1 : readId.size()] == '_' + request.auth.uid)
+        || (resource != null && (
+          existing().user_id == request.auth.uid
+          || isAnnouncementMgr(existing().company_id)
+        ))
+      );
+      allow list: if isSignedIn() && (
+        resource.data.user_id == request.auth.uid
+        || isAnnouncementMgr(resource.data.company_id)
+        || isSuperAdmin()
+      );
+      allow create: if isSignedIn()
+        && isValidId(readId)
+        && readId == incoming().announcement_id + '_' + request.auth.uid
+        && isValidAnnouncementRead(incoming())
+        && incoming().user_id == request.auth.uid
+        && inCompany(incoming().company_id)
+        && exists(/databases/$(database)/documents/announcements/$(incoming().announcement_id))
+        && incoming().read == true
+        && incoming().readAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(readId)
+        && isOwner(existing().user_id)
+        && isValidAnnouncementRead(incoming())
+        && incoming().announcement_id == existing().announcement_id
+        && incoming().scope == existing().scope
+        && incoming().company_id == existing().company_id
+        && incoming().user_id == existing().user_id
+        && incoming().readAt == existing().readAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed', 'user_name', 'user_role', 'company_name', 'read_at_iso', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(readId) && (
+        isOwner(existing().user_id)
+        || isAnnouncementMgr(existing().company_id)
+        || isSuperAdmin()
+      );
     }
   }
 }
