@@ -96,6 +96,19 @@ service cloud.firestore {
         && myProfile().role in ['admin', 'flight_mgr', 'ground_mgr', 'quality_mgr', 'camo_admin'];
     }
 
+    function matchesParentAnnouncement(annId, scope, cid) {
+      return exists(/databases/$(database)/documents/announcements/$(annId))
+        && get(/databases/$(database)/documents/announcements/$(annId)).data.scope == scope
+        && (
+          (scope == 'company'
+            && get(/databases/$(database)/documents/announcements/$(annId)).data.company_id == cid)
+          || (scope == 'platform'
+            && isAnyCompanyMgr()
+            && (get(/databases/$(database)/documents/announcements/$(annId)).data.target_all_companies == true
+              || cid in get(/databases/$(database)/documents/announcements/$(annId)).data.target_company_ids))
+        );
+    }
+
     function optStr(obj, k, maxLen) {
       return !(k in obj) || (obj[k] is string && obj[k].size() <= maxLen);
     }
@@ -1062,22 +1075,25 @@ service cloud.firestore {
         && readId == incoming().announcement_id + '_' + request.auth.uid
         && isValidAnnouncementRead(incoming())
         && incoming().user_id == request.auth.uid
-        && inCompany(incoming().company_id)
-        && exists(/databases/$(database)/documents/announcements/$(incoming().announcement_id))
         && incoming().read == true
         && incoming().readAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && inCompany(incoming().company_id)
+        && matchesParentAnnouncement(incoming().announcement_id, incoming().scope, incoming().company_id);
       allow update: if isSignedIn()
         && isValidId(readId)
         && isOwner(existing().user_id)
+        && readId == existing().announcement_id + '_' + request.auth.uid
         && isValidAnnouncementRead(incoming())
         && incoming().announcement_id == existing().announcement_id
         && incoming().scope == existing().scope
         && incoming().company_id == existing().company_id
         && incoming().user_id == existing().user_id
+        && incoming().read == true
         && incoming().readAt == existing().readAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed', 'user_name', 'user_role', 'company_name', 'read_at_iso', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'dismissed', 'user_name', 'user_role', 'company_name', 'read_at_iso', 'updatedAt'])
+        && inCompany(existing().company_id);
       allow delete: if isSignedIn() && isValidId(readId) && (
         isOwner(existing().user_id)
         || isAnnouncementMgr(existing().company_id)
